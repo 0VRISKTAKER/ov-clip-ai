@@ -1,0 +1,17 @@
+OV CLIP AI — QUICK SETUP
+
+1) Create a PUBLIC GitHub repository named ov-clip-ai.
+2) Upload every file in this ZIP directly into the repository root.
+3) GitHub repo → Settings → Pages.
+4) Set Source to Deploy from a branch; Branch: main; Folder: /(root); Save.
+5) Wait for GitHub Pages to publish the HTTPS website.
+6) Open the published URL in iPhone Safari.
+7) Share button → Add to Home Screen → Add.
+8) Open the new OV CLIP AI icon.
+9) While connected to Wi-Fi, tap Download AI model and wait for Model ready.
+10) Choose a short video and test Analyze, select a highlight, then Export.
+11) Test offline only after the model/runtime have loaded once. iOS may evict cached data.
+
+No Windows PC is needed after publishing. No paid AI API keys are used.
+
+NOTE: This is an experimental first iPhone build. Keep Safari open during processing. Use short videos first. The current build does not yet include burned-in animated captions, face tracking, cloud sync, or automatic global trend discovery.

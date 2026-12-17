@@ -1,0 +1,23 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+  <meta name="theme-color" content="#090b12"><meta name="apple-mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="description" content="OV CLIP AI — private, on-device video clipping studio.">
+  <link rel="manifest" href="manifest.webmanifest"><link rel="apple-touch-icon" href="icon-192.png"><link rel="stylesheet" href="style.css">
+  <title>OV CLIP AI</title>
+</head>
+<body>
+  <header class="topbar"><div class="brand"><div class="logo">OV</div><div><strong>OV CLIP AI</strong><small>ON-DEVICE CLIPPING STUDIO</small></div></div><span id="netStatus" class="pill">Checking connection…</span></header>
+  <main>
+    <section class="hero"><div class="eyebrow">YOUR PHONE. YOUR CONTENT. YOUR AI.</div><h1>Turn long videos<br><span>into moments.</span></h1><p>Transcribe, find strong moments, create vertical clips and export — directly on your iPhone.</p></section>
+    <section class="panel model-panel"><div class="panel-head"><div><div class="eyebrow">LOCAL AI ENGINE</div><h2>Prepare your AI</h2></div><span id="modelState" class="status-dot">Not downloaded</span></div><p class="muted">Download the small English Whisper model once while online. After it is cached, transcription can run offline. Keep OV CLIP AI open during the download.</p><div class="progress"><div id="modelProgress"></div></div><div class="row"><button id="downloadModel" class="button primary">Download AI model</button><button id="clearModel" class="button ghost">Clear</button></div><small class="hint">Model: Whisper Tiny English · model files may be several dozen MB. Your video and transcript stay on this device.</small></section>
+    <section class="panel"><div class="eyebrow">01 / SOURCE VIDEO</div><h2>Choose a video</h2><label class="dropzone" for="videoFile"><span class="upload-icon">＋</span><strong>Tap to choose a video</strong><small>From Photos or Files · MP4 / MOV · start with shorter videos (under 5 minutes)</small></label><input id="videoFile" type="file" accept="video/*" hidden><div id="videoMeta" class="muted small"></div><video id="sourceVideo" controls playsinline hidden></video><div class="row settings"><label>Clip length<select id="clipLength"><option value="30">20–30 seconds</option><option value="45" selected>30–45 seconds</option><option value="60">45–60 seconds</option></select></label><label>Format<select id="aspect"><option value="9:16">Vertical 9:16</option><option value="1:1">Square 1:1</option><option value="16:9">Original 16:9</option></select></label></div><button id="analyze" class="button primary wide" disabled>Analyze video on this iPhone</button><div id="analysisStatus" class="muted small" aria-live="polite"></div></section>
+    <section class="panel"><div class="eyebrow">02 / TRANSCRIPT</div><div class="panel-head"><h2>Transcript</h2><span id="transcriptCount" class="muted small">Not analyzed</span></div><textarea id="transcript" placeholder="Your local transcript will appear here…" rows="5"></textarea><p class="hint">You can edit the transcript. Times are estimated from speech segments and may need a quick review.</p></section>
+    <section class="panel"><div class="eyebrow">03 / CLIP PICKS</div><div class="panel-head"><h2>Potential highlights</h2><span id="clipCount" class="muted small">0 clips</span></div><div id="clips" class="clips empty">Analyze a video to find promising moments.</div></section>
+    <section class="panel"><div class="eyebrow">04 / EXPORT</div><h2>Make your clip</h2><p class="muted">Choose a suggested moment above, then export a trimmed video. Vertical crop is centered. Export uses your iPhone's browser memory, so start with shorter videos.</p><div id="exportStatus" class="muted small"></div><button id="exportClip" class="button primary wide" disabled>Export selected clip</button><a id="downloadLink" class="button success wide hidden" download="ov-clip.mp4">Save exported clip</a></section>
+    <section class="panel privacy"><div class="eyebrow">PRIVATE BY DESIGN</div><h2>Your media stays yours.</h2><p class="muted">This edition processes video locally in your browser. No account, paid AI API, or cloud upload is required. Optional online discovery is not enabled in this offline-first test build.</p></section>
+  </main>
+  <footer>OV CLIP AI · iPHONE PWA · LOCAL PROCESSING</footer>
+  <script type="module" src="app.js"></script>
+</body></html>
