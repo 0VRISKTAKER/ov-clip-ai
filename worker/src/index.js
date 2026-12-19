@@ -148,7 +148,9 @@ export default {
           body: JSON.stringify(job)
         });
         if (!result.ok) throw new Error(`Processor returned HTTP ${result.status}`);
-        await env.DB.prepare("UPDATE jobs SET status='processing', stage='submitted-to-processor', updated_at=datetime('now') WHERE id=?").bind(job.jobId).run();
+        // The processor can finish quickly and send its callback before this queue
+        // consumer resumes. Never overwrite a terminal callback state with processing.
+        await env.DB.prepare("UPDATE jobs SET status=CASE WHEN status IN ('queued','retrying') THEN 'processing' ELSE status END, stage=CASE WHEN status IN ('queued','retrying') THEN 'submitted-to-processor' ELSE stage END, updated_at=datetime('now') WHERE id=?").bind(job.jobId).run();
         message.ack();
       } catch (error) {
         await env.DB.prepare("UPDATE jobs SET status='retrying', error=?, updated_at=datetime('now') WHERE id=?").bind(String(error.message || error).slice(0, 500), job.jobId).run();
