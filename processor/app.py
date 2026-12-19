@@ -24,8 +24,14 @@ class Job(BaseModel):
     objectKey:str=Field(pattern=r"^uploads/[0-9a-fA-F-]{36}$",max_length=64)
     settings:Settings
 
+REQUIRED_CONFIG=("PROCESSOR_TOKEN","PROCESSOR_CALLBACK_URL","PROCESSOR_CALLBACK_TOKEN","R2_ENDPOINT","R2_ACCESS_KEY_ID","R2_SECRET_ACCESS_KEY","R2_BUCKET")
+
+def missing_config():
+    return [key for key in REQUIRED_CONFIG if not os.getenv(key)]
+
 def auth(value):
-    if not os.getenv("PROCESSOR_TOKEN") or not secrets.compare_digest(value or "", "Bearer "+os.getenv("PROCESSOR_TOKEN")):
+    token=os.getenv("PROCESSOR_TOKEN","")
+    if not token or not secrets.compare_digest(value or "", "Bearer "+token):
         raise HTTPException(401,"Unauthorized")
 def update(jid,**kw):
     with lock: jobs.setdefault(jid,{}).update(kw)
@@ -126,11 +132,14 @@ def process(job):
 
 @app.get("/health")
 def health():
-    configured = all(os.getenv(k) for k in ("PROCESSOR_TOKEN","PROCESSOR_CALLBACK_URL","PROCESSOR_CALLBACK_TOKEN","R2_ENDPOINT","R2_ACCESS_KEY_ID","R2_SECRET_ACCESS_KEY","R2_BUCKET"))
-    return {"ok":True,"service":"ov-clip-ai-media-processor","configured":configured,"activeJobs":len(active_jobs)}
+    missing=missing_config()
+    return {"ok":True,"service":"ov-clip-ai-media-processor","configured":not missing,"missingConfiguration":missing,"activeJobs":len(active_jobs)}
 @app.post("/jobs",status_code=202)
 def submit(job:Job,authorization:str|None=Header(default=None)):
     auth(authorization)
+    missing=missing_config()
+    if missing:
+        raise HTTPException(503,"Processor is not configured: "+", ".join(missing))
     with lock:
         if job.jobId in jobs: return {"jobId":job.jobId,"status":jobs[job.jobId].get("status","processing")}
         max_jobs=max(1,int(os.getenv("MAX_CONCURRENT_JOBS","1")))
