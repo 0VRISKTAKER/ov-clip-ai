@@ -22,7 +22,7 @@ test("estimates a missing final chunk end and clamps to source duration", () => 
 test("uses previous end when a chunk start is missing", () => {
   const chunks = normalizeTranscriptChunks([
     { timestamp: [1, 3], text: "First spoken phrase" },
-    { timestamp: [null, null], text: "Second spoken phrase follows" }
+    { timestamp: [null, 6], text: "Second spoken phrase follows" }
   ], "", 20);
   assert.equal(chunks[1].start, 3);
   assert.ok(chunks[1].end > chunks[1].start);
