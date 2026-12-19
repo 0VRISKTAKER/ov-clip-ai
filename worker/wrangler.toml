@@ -5,6 +5,7 @@ compatibility_date = "2026-12-19"
 [vars]
 APP_ORIGINS = "https://0vrisktaker.github.io"
 IMPORT_HOSTS = ""
+# Set PROCESSOR_URL, PROCESSOR_TOKEN and PROCESSOR_CALLBACK_TOKEN as Worker secrets.
 
 [[d1_databases]]
 binding = "DB"
