@@ -4,6 +4,7 @@ from fastapi import FastAPI, Header, HTTPException
 from pydantic import BaseModel, Field
 import boto3, requests
 from botocore.config import Config
+from moments import rank_moments
 
 app=FastAPI(title="OV CLIP AI Processor",version="0.1.0")
 jobs={}
@@ -95,21 +96,9 @@ def process(job):
         for s in segments:
             transcript.append({"start":round(s.start,2),"end":round(s.end,2),"text":s.text.strip(),"words":[{"start":round(w.start,2),"end":round(w.end,2),"word":w.word} for w in (s.words or [])]})
         update(jid,progress=45,stage="finding-moments")
-        candidates=[]
-        hooks=("wait","what","no way","oh my","bro","insane","crazy","because","the truth","you won't")
-        for s in transcript:
-            text=s["text"]; words=len(text.split())
-            if not words: continue
-            start=max(0,s["start"]-4); end=min(duration,max(s["end"]+8,start+12))
-            end=min(end,start+job.settings.clipLength)
-            score=min(100,35+min(words,35)*1.2+(12 if any(h in text.lower() for h in hooks) else 0)+(5 if "?" in text or "!" in text else 0))
-            candidates.append({"start":round(start,2),"end":round(end,2),"score":round(score,1),"title":text[:90],"reason":"Transcript hook and speech-density candidate; human review recommended.","transcript":text})
-        candidates.sort(key=lambda x:x["score"],reverse=True)
-        chosen=[]
-        for c in candidates:
-            if all(abs(c["start"]-x["start"])>job.settings.clipLength*.65 for x in chosen): chosen.append(c)
-            if len(chosen)==5: break
-        if not chosen: chosen=[{"start":0,"end":min(duration,job.settings.clipLength),"score":20,"title":"Opening segment","reason":"No speech detected; review manually.","transcript":""}]
+        chosen=rank_moments(transcript,duration,job.settings.clipLength,limit=5)
+        if not chosen:
+            chosen=[{"start":0,"end":min(duration,job.settings.clipLength),"score":20,"title":"Opening segment","reason":"No usable speech detected; review manually.","transcript":""}]
         outputs=[]
         for i,c in enumerate(chosen):
             update(jid,progress=50+i*9,stage=f"rendering-{i+1}")
