@@ -84,7 +84,7 @@ async function handle(request, env) {
     try { body = await request.json(); } catch { return json({ error: "Expected JSON body." }, 400, headers); }
     if (!body || typeof body !== "object" || Array.isArray(body)) return json({ error: "Expected a JSON object." }, 400, headers);
     let source;
-    try { source = allowedImportUrl(body.url, env); catch (e) { return json({ error: e.message }, 422, headers); }
+    try { source = allowedImportUrl(body.url, env); } catch (e) { return json({ error: e.message }, 422, headers); }
     if (!env.MEDIA) return json({ error: "Media storage is not configured." }, 503, headers);
     let response;
     try { response = await fetch(source.href, { redirect: "manual", headers: { "User-Agent": "OV-CLIP-AI/0.1 media importer" } }); }
