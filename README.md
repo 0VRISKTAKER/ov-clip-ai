@@ -14,7 +14,7 @@ OV CLIP AI is being built toward a complete creator workflow: authorized video i
 - processor/ contains a containerized FFmpeg + faster-whisper CPU processor. The Render service ov-clip-ai-processor is deployed and its health endpoint responds, but R2 credentials, callback secrets and a real job run have not been configured or verified.
 - The PWA is not yet wired to the cloud processor. There is no secure end-user sign-in flow; do not put a shared API token in public browser code.
 - YouTube, Twitch and Kick watch-page ingestion is not implemented. Only creator-authorized platform integrations that comply with platform terms can be added; direct video-file URLs are a separate limited path.
-- Current backend ranking is transcript heuristic, captions are basic grouped-word subtitles, and framing is center crop/pad. There is no timeline editor, animated caption system, visual subject tracking or publishing integration yet.
+- Current backend ranking is transcript heuristic, captions now use word-level karaoke highlighting in the cloud processor, and framing is center crop/pad. There is no timeline editor, animated caption system, visual subject tracking or publishing integration yet.
 - No feature is considered production-ready until it has passed end-to-end testing on an iPhone and produced a verified playable output.
 
 ## Repository map
