@@ -178,8 +178,14 @@ export default {
         await env.DB.prepare("UPDATE jobs SET status=CASE WHEN status IN ('queued','retrying') THEN 'processing' ELSE status END, stage=CASE WHEN status IN ('queued','retrying') THEN 'submitted-to-processor' ELSE stage END, updated_at=datetime('now') WHERE id=?").bind(job.jobId).run();
         message.ack();
       } catch (error) {
-        await env.DB.prepare("UPDATE jobs SET status='retrying', error=?, updated_at=datetime('now') WHERE id=?").bind(String(error.message || error).slice(0, 500), job.jobId).run();
-        message.retry();
+        const detail = String(error.message || error).slice(0, 500);
+        if (Number(message.attempts || 0) >= 3) {
+          await env.DB.prepare("UPDATE jobs SET status='failed', stage='processor-submit-failed', error=?, updated_at=datetime('now') WHERE id=? AND status NOT IN ('complete','failed','cancelled','blocked')").bind(detail, job.jobId).run();
+          message.ack();
+        } else {
+          await env.DB.prepare("UPDATE jobs SET status='retrying', stage='processor-submit-retry', error=?, updated_at=datetime('now') WHERE id=? AND status NOT IN ('complete','failed','cancelled','blocked')").bind(detail, job.jobId).run();
+          message.retry();
+        }
       }
     }
   }
