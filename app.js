@@ -12,6 +12,19 @@ function busy(v){state.busy=v;ui.create.disabled=v;ui.create.textContent=v?"Work
 $("uploadTab").onclick=()=>{ $("uploadArea").classList.remove("hidden");$("linkArea").classList.add("hidden");$("uploadTab").classList.add("active");$("linkTab").classList.remove("active")};
 $("linkTab").onclick=()=>{ $("uploadArea").classList.add("hidden");$("linkArea").classList.remove("hidden");$("linkTab").classList.add("active");$("uploadTab").classList.remove("active")};
 $("aspectRatio").addEventListener("change",()=>{document.querySelectorAll("#clipResults .clip-actions .primary-button").forEach(button=>{button.textContent="Export "+getExportFormat($("aspectRatio").value).label+" MP4"})});
+function waitForPreviewMetadata(timeout=30000){
+ if(ui.preview.readyState>=1&&Number.isFinite(ui.preview.duration)&&ui.preview.duration>0){state.duration=ui.preview.duration;return Promise.resolve(true)}
+ return new Promise((resolve,reject)=>{
+  let timer;
+  const cleanup=()=>{clearTimeout(timer);ui.preview.removeEventListener("loadedmetadata",loaded);ui.preview.removeEventListener("error",failed)};
+  const loaded=()=>{state.duration=ui.preview.duration;cleanup();resolve(Number.isFinite(state.duration)&&state.duration>0)};
+  const failed=()=>{cleanup();reject(Error("Safari could not read the video's duration."))};
+  ui.preview.addEventListener("loadedmetadata",loaded,{once:true});
+  ui.preview.addEventListener("error",failed,{once:true});
+  timer=setTimeout(()=>{cleanup();reject(Error("Timed out waiting for Safari to read the video. Try a smaller MP4 or MOV."))},timeout);
+  if(ui.preview.readyState>=1)loaded();
+ });
+}
 function setSourceFile(f){
  if(!f)return false;clearError();
  if(!f.type.startsWith("video/")){error("That link did not return a video file. Use a direct MP4 or MOV file URL.");return false}
@@ -40,7 +53,7 @@ async function loadVideoLink(){
   const blob=await response.blob();
   if(!blob.size)throw Error("The video file was empty.");
   const ext=(parsed.pathname.match(/\.(mp4|mov|webm|m4v)$/i)||[])[1]||"mp4";
-  return setSourceFile(new File([blob],"linked-video."+ext,{type:type.startsWith("video/")?type:"video/mp4"}));
+  const accepted=setSourceFile(new File([blob],"linked-video."+ext,{type:type.startsWith("video/")?type:"video/mp4"}));if(!accepted)return false;await waitForPreviewMetadata();return true;
  }catch(e){
   error("Could not load that video URL: "+(e.message||e)+". The host may block browser access (CORS). Try a direct, public MP4/MOV URL or upload the file.");
   return false;
@@ -149,10 +162,13 @@ ui.create.addEventListener("click",async()=>{
  if(!state.file){
   const link=$("videoUrl").value.trim();
   if(!link)return error("Choose a video file or paste a direct video-file URL.");
-  const loaded=await loadVideoLink();if(!loaded)return;
+  busy(true);
+  const loaded=await loadVideoLink();if(!loaded){busy(false);return}
+ } else if(!Number.isFinite(state.duration)||state.duration<=0){
+  try{await waitForPreviewMetadata()}catch(e){error(e.message||String(e));return}
  }
- if(!Number.isFinite(state.duration)||state.duration<=0)return error("Wait for the video preview to finish loading.");
- if(state.duration>1200)return error("For iPhone reliability, choose a source video under 20 minutes. Longer videos can exceed browser memory limits.");
+ if(!Number.isFinite(state.duration)||state.duration<=0){busy(false);return error("Safari could not read the video duration. Try a smaller MP4 or MOV.")}
+ if(state.duration>1200){busy(false);return error("For iPhone reliability, choose a source video under 20 minutes. Longer videos can exceed browser memory limits.")}
  busy(true);state.clips=[];render();
  try{
   progress(2,"Starting local AI…","First use downloads the runtime and speech model.");
