@@ -48,7 +48,17 @@ async function handle(request, env) {
   if (request.method === "OPTIONS") return new Response(null, { status: 204, headers });
   const url = new URL(request.url);
   if (url.pathname === "/api/health" && request.method === "GET") {
-    return json({ ok: true, service: "OV CLIP AI API", version: "0.1.0", mediaProcessorConfigured: !!env.PROCESSOR_URL }, 200, headers);
+    const missingBindings = ["DB", "MEDIA", "JOBS"].filter(key => !env[key]);
+    const missingConfiguration = ["API_TOKEN", "PROCESSOR_URL", "PROCESSOR_TOKEN", "PROCESSOR_CALLBACK_TOKEN"].filter(key => !env[key]);
+    return json({
+      ok: true,
+      service: "OV CLIP AI API",
+      version: "0.1.0",
+      configured: missingBindings.length === 0 && missingConfiguration.length === 0,
+      missingBindings,
+      missingConfiguration,
+      mediaProcessorConfigured: !!env.PROCESSOR_URL
+    }, 200, headers);
   }
   const callbackMatch = url.pathname.match(/^\/internal\/jobs\/([0-9a-f-]{36})\/complete$/i);
   if (callbackMatch && request.method === "POST") {
