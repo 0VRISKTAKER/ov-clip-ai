@@ -21,7 +21,7 @@ Copy `.env.example` to `.env`, fill the credentials, then run `docker compose up
 
 ## Current quality boundary
 
-This is the first real processing path, not OpusClip parity. Candidate ranking is transcript heuristic, not multimodal visual understanding. Vertical framing is center-crop, not face/speaker tracking. Captions are basic grouped-word subtitles, not animated templates. There is no timeline editor, social publishing or platform-specific authenticated import adapter yet. CPU inference and video rendering can be slow and require persistent compute/storage. Do not run this publicly without authentication, rate limits, isolated job workers, disk quotas and monitoring.
+This is the first real processing path, not OpusClip parity. Candidate ranking is transcript heuristic, not multimodal visual understanding. Vertical framing is center-crop, not face/speaker tracking. Captions use word-level karaoke highlighting from Whisper timestamps, with a segment-text fallback when word timing is unavailable. There is no timeline editor, social publishing or platform-specific authenticated import adapter yet. CPU inference and video rendering can be slow and require persistent compute/storage. Do not run this publicly without authentication, rate limits, isolated job workers, disk quotas and monitoring.
 
 
 ## Moment ranking and visual signal
