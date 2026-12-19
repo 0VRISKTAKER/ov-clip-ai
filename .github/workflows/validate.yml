@@ -22,6 +22,15 @@ jobs:
           node --check sw.js
           node --check worker/src/index.js
           python -m py_compile processor/app.py
+          python - <<'PY'
+          import ast, pathlib
+          tree = ast.parse(pathlib.Path("processor/app.py").read_text())
+          required = next(ast.literal_eval(node.value) for node in tree.body if isinstance(node, ast.Assign) and any(isinstance(t, ast.Name) and t.id == "REQUIRED_CONFIG" for t in node.targets))
+          example = pathlib.Path("processor/.env.example").read_text()
+          missing = [name for name in required if name + "=" not in example]
+          if missing:
+              raise SystemExit("Missing processor env examples: " + ", ".join(missing))
+          PY
           (cd processor && python -m unittest -v test_moments)
       - name: Test API security and health behavior
         run: |
