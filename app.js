@@ -1,5 +1,6 @@
 import { normalizeTranscriptChunks } from "./transcript.js";
 import { buildSrt } from "./captions.js";
+import { getExportFormat } from "./formats.js";
 const $ = id => document.getElementById(id);
 const ui = {file:$("videoInput"),name:$("fileName"),preview:$("videoPreview"),previewWrap:$("videoPreviewWrap"),create:$("createClips"),progress:$("progressArea"),bar:$("progressBar"),pct:$("progressPercent"),title:$("progressText"),detail:$("progressDetail"),error:$("errorBox"),status:$("engineStatusText"),results:$("clipResults"),empty:$("emptyState"),count:$("clipCount")};
 const state={file:null,url:null,duration:0,ffmpeg:null,asr:null,clips:[],transcript:[],busy:false,inputName:"source.mp4"};
@@ -134,7 +135,7 @@ async function exportClip(c,button){
  try{
   const ff=await getFFmpeg(),out="ov-clip-"+Math.floor(c.start)+"-"+Date.now()+".mp4";
   progress(76,"Rendering vertical MP4…","Center-cropping to 9:16. This can take time on iPhone.");
-  const ratio=$("aspectRatio").value;const dimensions=ratio==="1:1"?"1080:1080":ratio==="16:9"?"1280:720":"720:1280";const vf=ratio==="16:9"?"scale=1280:720:force_original_aspect_ratio=decrease,pad=1280:720:(ow-iw)/2:(oh-ih)/2":"scale="+dimensions+":force_original_aspect_ratio=increase,crop="+dimensions;
+  const {vf}=getExportFormat($("aspectRatio").value);
   await ff.exec(["-ss",String(c.start),"-i",state.inputName,"-t",String(c.end-c.start),"-vf",vf,"-c:v","libx264","-preset","ultrafast","-crf","27","-c:a","aac","-b:a","128k","-movflags","+faststart",out]);
   const data=await ff.readFile(out),blob=new Blob([data.buffer],{type:"video/mp4"}),url=URL.createObjectURL(blob),a=document.createElement("a");
   a.href=url;a.download=out;a.click();setTimeout(()=>URL.revokeObjectURL(url),60000);await ff.deleteFile(out);
