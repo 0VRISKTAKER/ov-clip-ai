@@ -14,7 +14,18 @@ export function normalizeTranscriptChunks(rawChunks, fullText, duration) {
   return {start,end,text};
  }).filter(chunk=>chunk&&chunk.end>chunk.start);
  if(!chunks.length&&String(fullText||"").trim()&&duration>0){
-  chunks.push({start:0,end:Math.min(30,duration),text:String(fullText).trim()});
+  const words=String(fullText).trim().split(/\s+/);
+  const groups=[];
+  for(let offset=0;offset<words.length;offset+=20)groups.push(words.slice(offset,offset+20).join(" "));
+  const total=groups.reduce((sum,group)=>sum+group.split(/\s+/).length,0);
+  let elapsed=0;
+  for(const group of groups){
+   const share=group.split(/\s+/).length/total;
+   const start=duration*(elapsed/total);
+   elapsed+=group.split(/\s+/).length;
+   const end=duration*(elapsed/total);
+   chunks.push({start,end,text:group});
+  }
  }
  return chunks;
 }
