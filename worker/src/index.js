@@ -1,5 +1,6 @@
 const MAX_UPLOAD_BYTES = 100 * 1024 * 1024;
-const ID_RE = /^[0-9a-f-]{36}$/i;
+const ID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+const UPLOAD_KEY_RE = /^uploads\/[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 
 function json(data, status = 200, headers = {}) {
   return new Response(JSON.stringify(data), {
@@ -95,7 +96,7 @@ async function handle(request, env) {
     let body;
     try { body = await request.json(); } catch { return json({ error: "Expected JSON body." }, 400, headers); }
     const objectKey = String(body.objectKey || "");
-    if (!objectKey.startsWith("uploads/") || objectKey.includes("..")) return json({ error: "A valid uploaded media object is required." }, 422, headers);
+    if (!UPLOAD_KEY_RE.test(objectKey)) return json({ error: "A valid uploaded media object ID is required." }, 422, headers);
     const object = await env.MEDIA.head(objectKey);
     if (!object) return json({ error: "Uploaded media was not found." }, 404, headers);
     const jobId = id();
