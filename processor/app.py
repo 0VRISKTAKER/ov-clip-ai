@@ -1,4 +1,4 @@
-import os, json, tempfile, threading, subprocess
+import os, json, tempfile, threading, subprocess, secrets
 from pathlib import Path
 from fastapi import FastAPI, Header, HTTPException
 from pydantic import BaseModel, Field
@@ -22,7 +22,7 @@ class Job(BaseModel):
     settings:Settings
 
 def auth(value):
-    if not os.getenv("PROCESSOR_TOKEN") or value != "Bearer "+os.getenv("PROCESSOR_TOKEN"):
+    if not os.getenv("PROCESSOR_TOKEN") or not secrets.compare_digest(value or "", "Bearer "+os.getenv("PROCESSOR_TOKEN")):
         raise HTTPException(401,"Unauthorized")
 def update(jid,**kw):
     with lock: jobs.setdefault(jid,{}).update(kw)
@@ -103,6 +103,9 @@ def submit(job:Job,authorization:str|None=Header(default=None)):
     auth(authorization)
     with lock:
         if job.jobId in jobs: return {"jobId":job.jobId,"status":jobs[job.jobId].get("status","processing")}
+        max_jobs=max(1,int(os.getenv("MAX_CONCURRENT_JOBS","1")))
+        if len(active_jobs)>=max_jobs: raise HTTPException(503,"Processor is at capacity; retry the job shortly.")
+        active_jobs.add(job.jobId)
         jobs[job.jobId]={"status":"queued","progress":0,"stage":"queued"}
     def run():
         try: process(job)
@@ -110,6 +113,8 @@ def submit(job:Job,authorization:str|None=Header(default=None)):
             err=str(e)[:1000]; update(job.jobId,status="failed",stage="failed",error=err)
             try: callback(job.jobId,{"status":"failed","progress":0,"stage":"failed","error":err})
             except Exception: pass
+        finally:
+            with lock: active_jobs.discard(job.jobId)
     threading.Thread(target=run,daemon=True).start()
     return {"jobId":job.jobId,"status":"queued"}
 @app.get("/jobs/{jid}")
