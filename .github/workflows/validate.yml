@@ -18,7 +18,8 @@ jobs:
         run: |
           node --check app.js
           node --check transcript.js
-          node --test test/transcript.test.js
+          node --check captions.js
+          node --test test/*.test.js
           node --check sw.js
           node --check worker/src/index.js
           python -m py_compile processor/app.py
