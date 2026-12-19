@@ -64,3 +64,15 @@ class RankMomentsTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+    def test_requested_moment_type_adds_relevant_style_signal(self):
+        segments = [
+            {"start": 10, "end": 20, "text": "One time when I tried this, everybody laughed because it was hilarious and funny."},
+            {"start": 40, "end": 50, "text": "Here is how to do it. The important first step is to learn this tip."}
+        ]
+        funny = rank_moments(segments, 100, 30, limit=2, moment_types=["funny"])
+        overall = rank_moments(segments, 100, 30, limit=2)
+        funny_by_start = {item["start"]: item for item in funny}
+        overall_by_start = {item["start"]: item for item in overall}
+        self.assertGreater(funny_by_start[7.0]["score"], overall_by_start[7.0]["score"])
+        self.assertIn("funny", funny_by_start[7.0]["matchedMomentTypes"])
