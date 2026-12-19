@@ -13,7 +13,7 @@ def _ass_time(seconds: float) -> str:
 
 def _safe_text(value: object) -> str:
     text = str(value or "").replace("\\", "").replace("{", "(").replace("}", ")")
-    return re.sub(r"[\\r\\n]+", " ", text).strip()
+    return re.sub(r"[\r\n]+", " ", text).strip()
 
 def _karaoke(words: list[dict], clip_start: float, clip_end: float) -> tuple[float, float, str] | None:
     valid = []
@@ -80,4 +80,4 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
     lines = [header.rstrip()]
     for start, end, text in events:
         lines.append(f"Dialogue: 0,{_ass_time(start - clip_start)},{_ass_time(end - clip_start)},Default,,0,0,0,,{text}")
-    return "\\n".join(lines) + "\\n"
+    return "\n".join(lines) + "\n"
