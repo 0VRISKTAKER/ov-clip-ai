@@ -8,17 +8,40 @@ function clearError(){ui.error.classList.add("hidden");ui.error.textContent=""}
 function busy(v){state.busy=v;ui.create.disabled=v;ui.create.textContent=v?"Working…":"✦ Analyze video & find clips"}
 $("uploadTab").onclick=()=>{ $("uploadArea").classList.remove("hidden");$("linkArea").classList.add("hidden");$("uploadTab").classList.add("active");$("linkTab").classList.remove("active")};
 $("linkTab").onclick=()=>{ $("uploadArea").classList.add("hidden");$("linkArea").classList.remove("hidden");$("linkTab").classList.add("active");$("uploadTab").classList.remove("active")};
-ui.file.addEventListener("change",()=>{
- const f=ui.file.files?.[0];if(!f)return;clearError();
- if(!f.type.startsWith("video/"))return error("Please select a video file.");
- if(f.size>200*1024*1024)return error("This file is over 200 MB. For iPhone stability, try a shorter or smaller video.");
+function setSourceFile(f){
+ if(!f)return false;clearError();
+ if(!f.type.startsWith("video/")){error("That link did not return a video file. Use a direct MP4 or MOV file URL.");return false}
+ if(f.size>200*1024*1024){error("This file is over 200 MB. For iPhone stability, try a shorter or smaller video.");return false}
  if(state.url)URL.revokeObjectURL(state.url);
- state.file=f;state.url=URL.createObjectURL(f);state.clips=[];ui.results.replaceChildren();ui.empty.classList.remove("hidden");ui.count.textContent="0 clips";
+ state.file=f;state.url=URL.createObjectURL(f);state.clips=[];state.duration=0;ui.results.replaceChildren();ui.empty.classList.remove("hidden");ui.count.textContent="0 clips";
  ui.preview.src=state.url;ui.previewWrap.classList.remove("hidden");
  ui.name.textContent=f.name+" · "+(f.size/1048576).toFixed(1)+" MB · reading duration…";
  ui.preview.onloadedmetadata=()=>{state.duration=ui.preview.duration;ui.name.textContent=f.name+" · "+fmt(state.duration)+" · "+(f.size/1048576).toFixed(1)+" MB"};
  ui.preview.onerror=()=>error("Safari cannot decode this video. Try an H.264/AAC MP4 or MOV.");
-});
+ return true;
+}
+ui.file.addEventListener("change",()=>setSourceFile(ui.file.files?.[0]));
+async function loadVideoLink(){
+ const raw=$("videoUrl").value.trim();if(!raw){error("Paste a video URL first.");return false}
+ let parsed;try{parsed=new URL(raw)}catch{error("Enter a valid video URL.");return false}
+ if(/(^|\\.)((youtube\\.com)|(youtu\\.be)|(twitch\\.tv)|(kick\\.com))$/i.test(parsed.hostname)){
+  error("YouTube, Twitch and Kick page links cannot be imported directly by this iPhone-only app. Their video streams are protected or blocked from browser access. Use a video file you own, or paste a direct MP4/MOV file URL.");return false;
+ }
+ progress(3,"Loading video link…","Checking whether this URL serves a video file that Safari can access.");
+ try{
+  const response=await fetch(parsed.href,{mode:"cors"});
+  if(!response.ok)throw Error("The video host returned HTTP "+response.status);
+  const type=(response.headers.get("content-type")||"").split(";")[0].toLowerCase();
+  if(!type.startsWith("video/")&&!/\\.(mp4|mov|webm|m4v)(?:$|[?#])/i.test(parsed.pathname+parsed.search))throw Error("This is a webpage, not a direct video-file URL.");
+  const blob=await response.blob();
+  if(!blob.size)throw Error("The video file was empty.");
+  const ext=(parsed.pathname.match(/\\.(mp4|mov|webm|m4v)$/i)||[])[1]||"mp4";
+  return setSourceFile(new File([blob],"linked-video."+ext,{type:type.startsWith("video/")?type:"video/mp4"}));
+ }catch(e){
+  error("Could not load that video URL: "+(e.message||e)+". The host may block browser access (CORS). Try a direct, public MP4/MOV URL or upload the file.");
+  return false;
+ }
+}
 async function getFFmpeg(){
  if(state.ffmpeg)return state.ffmpeg;
  ui.status.textContent="Loading the single-thread video engine…";
@@ -103,7 +126,11 @@ async function exportClip(c,button){
 }
 ui.create.addEventListener("click",async()=>{
  if(state.busy)return;clearError();
- if(!state.file)return error("Choose a video file first. Page links from YouTube, Twitch and Kick are not directly supported.");
+ if(!state.file){
+  const link=$("videoUrl").value.trim();
+  if(!link)return error("Choose a video file or paste a direct video-file URL.");
+  const loaded=await loadVideoLink();if(!loaded)return;
+ }
  if(!Number.isFinite(state.duration)||state.duration<=0)return error("Wait for the video preview to finish loading.");
  if(state.duration>1200)return error("For iPhone reliability, choose a source video under 20 minutes. Longer videos can exceed browser memory limits.");
  busy(true);state.clips=[];render();
