@@ -12,7 +12,7 @@ test("clips caption times to the selected clip and preserves text", () => {
     { start: 11, end: 15.5, text: "keep this moment" },
     { start: 30, end: 34, text: "outside" }
   ], 10, 20);
-  assert.equal(srt, "1\n00:00:01,000 --> 00:00:05,500\nkeep this moment\n");
+  assert.equal(srt, "1\n00:00:00,000 --> 00:00:02,000\nlead in\n\n2\n00:00:01,000 --> 00:00:05,500\nkeep this moment\n");
 });
 
 test("returns an empty string when no captions overlap", () => {
