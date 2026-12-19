@@ -122,6 +122,7 @@ async function handle(request, env) {
     const jobId = id();
     const settings = {
       clipLength: [15, 30, 45, 60, 90].includes(Number(body.settings?.clipLength)) ? Number(body.settings.clipLength) : 60,
+      clipCount: [3, 5, 8].includes(Number(body.settings?.clipCount)) ? Number(body.settings.clipCount) : 5,
       aspectRatio: ["9:16", "1:1", "16:9"].includes(body.settings?.aspectRatio) ? body.settings.aspectRatio : "9:16",
       focalX: Number.isFinite(Number(body.settings?.focalX)) ? Math.max(0, Math.min(100, Number(body.settings.focalX))) : 50,
       focalY: Number.isFinite(Number(body.settings?.focalY)) ? Math.max(0, Math.min(100, Number(body.settings.focalY))) : 50,
