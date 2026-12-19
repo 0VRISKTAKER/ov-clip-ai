@@ -214,3 +214,25 @@ test("malformed JSON object shapes return 400 instead of crashing", async () => 
   }), { API_TOKEN: "api-secret" });
   assert.equal(imported.status, 400);
 });
+
+test("job settings clamp manual focal point coordinates", async () => {
+  let storedSettings;
+  const env = {
+    API_TOKEN: "api-secret",
+    DB: {
+      prepare(sql) {
+        return { bind(...args) { return { run: async () => { storedSettings = JSON.parse(args[2]); return { meta: { changes: 1 } }; } }; } };
+      }
+    },
+    MEDIA: { head: async () => ({ size: 100 }) },
+    JOBS: { send: async () => {} }
+  };
+  const response = await worker.fetch(new Request("https://api.example.test/api/jobs", {
+    method: "POST",
+    headers: { "content-type": "application/json", authorization: "Bearer api-secret" },
+    body: JSON.stringify({ objectKey: "uploads/123e4567-e89b-12d3-a456-426614174000", settings: { focalX: 140, focalY: -5 } })
+  }), env);
+  assert.equal(response.status, 202);
+  assert.equal(storedSettings.focalX, 100);
+  assert.equal(storedSettings.focalY, 0);
+});
