@@ -123,6 +123,8 @@ async function handle(request, env) {
     const settings = {
       clipLength: [15, 30, 45, 60, 90].includes(Number(body.settings?.clipLength)) ? Number(body.settings.clipLength) : 60,
       aspectRatio: ["9:16", "1:1", "16:9"].includes(body.settings?.aspectRatio) ? body.settings.aspectRatio : "9:16",
+      focalX: Number.isFinite(Number(body.settings?.focalX)) ? Math.max(0, Math.min(100, Number(body.settings.focalX))) : 50,
+      focalY: Number.isFinite(Number(body.settings?.focalY)) ? Math.max(0, Math.min(100, Number(body.settings.focalY))) : 50,
       language: String(body.settings?.language || "auto").slice(0, 12),
       momentTypes: Array.isArray(body.settings?.momentTypes) ? body.settings.momentTypes.slice(0, 8).map(x => String(x).slice(0, 24)) : ["best-overall"]
     };
