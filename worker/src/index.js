@@ -49,11 +49,12 @@ async function handle(request, env) {
     if (!env.DB) return json({ error: "Database is not configured." }, 503, headers);
     let body;
     try { body = await request.json(); } catch { return json({ error: "Expected JSON body." }, 400, headers); }
-    const status = ["complete", "failed"].includes(body.status) ? body.status : null;
-    if (!status) return json({ error: "Invalid terminal job status." }, 422, headers);
+    const status = ["processing", "complete", "failed"].includes(body.status) ? body.status : null;
+    if (!status) return json({ error: "Invalid job status." }, 422, headers);
     const result = status === "complete" && body.result && Array.isArray(body.result.clips) ? JSON.stringify(body.result) : null;
     if (status === "complete" && !result) return json({ error: "Completed jobs must include clip results." }, 422, headers);
-    const changed = await env.DB.prepare("UPDATE jobs SET status=?, progress=?, stage=?, result_json=?, error=?, updated_at=datetime('now') WHERE id=?").bind(status, status === "complete" ? 100 : 0, String(body.stage || status).slice(0, 80), result, status === "failed" ? String(body.error || "Processing failed").slice(0, 1000) : null, callbackMatch[1]).run();
+    const progress = status === "complete" ? 100 : status === "failed" ? 0 : Math.max(0, Math.min(99, Number(body.progress) || 0));
+    const changed = await env.DB.prepare("UPDATE jobs SET status=?, progress=?, stage=?, result_json=COALESCE(?, result_json), error=?, updated_at=CURRENT_TIMESTAMP WHERE id=?").bind(status, progress, String(body.stage || status).slice(0, 80), result, status === "failed" ? String(body.error || "Processing failed").slice(0, 1000) : null, callbackMatch[1]).run();
     if (!changed.meta?.changes) return json({ error: "Job not found." }, 404, headers);
     return json({ ok: true }, 200, headers);
   }
