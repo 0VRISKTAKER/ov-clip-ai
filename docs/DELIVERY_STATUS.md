@@ -12,6 +12,7 @@ Updated: 2026-12-19
 | Local timestamped caption sidecars | PWA can export clip-aligned SRT files from the Whisper transcript; separate from burned-in processor captions |
 | Local clip review and trim | Generated candidates expose editable start/end boundaries before export |
 | Local aspect-ratio export | PWA supports vertical 9:16, square 1:1 and landscape 16:9 FFmpeg presets |
+| Manual focal-point reframing | PWA and processor accept horizontal/vertical focal-point controls for vertical and square crops; no automatic face tracking |
 | Cloud clip rendering audio | FFmpeg loudness normalization is now applied before AAC encoding; end-to-end output still unverified |
 | Direct video-file URL intake | Browser path is limited by CORS; cloud direct import is allowlist-only |
 | YouTube/Twitch/Kick authenticated imports | Not implemented |
