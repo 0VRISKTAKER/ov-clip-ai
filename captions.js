@@ -5,7 +5,7 @@ export function srtTime(seconds){
 }
 export function buildSrt(segments,clipStart,clipEnd){
  const entries=(segments||[]).filter(x=>Number(x.end)>clipStart&&Number(x.start)<clipEnd)
-  .map(x=>({start:Math.max(0,Number(x.start)-clipStart),end:Math.min(clipEnd,Number(x.end))-clipStart,text:String(x.text||"").trim()}))
+  .map(x=>({start:Math.max(0,Number(x.start)-clipStart),end:Math.min(clipEnd,Number(x.end))-clipStart,text:String(x.text||"").replace(/-->/g,"→").replace(/[\\r\\n]+/g," ").trim()}))
   .filter(x=>x.text&&Number.isFinite(x.start)&&Number.isFinite(x.end)&&x.end>x.start)
   .sort((a,b)=>a.start-b.start);
  return entries.map((x,i)=>(i+1)+"\n"+srtTime(x.start)+" --> "+srtTime(x.end)+"\n"+x.text).join("\n\n")+(entries.length?"\n":"");
