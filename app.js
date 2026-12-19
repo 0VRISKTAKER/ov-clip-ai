@@ -92,7 +92,10 @@ function rank(chunks,maxLen,style,wanted){
   let score=35;if(words.length>=18&&words.length<=115)score+=15;if(/[!?]/.test(text))score+=8;if(/\b(you|your|i|we)\b/i.test(t))score+=5;if(/\b(but|however|so|because|until|finally)\b/i.test(t))score+=8;
   if(style==="all")score+=Math.min(18,Object.values(patterns).filter(r=>r.test(t)).length*6);else if(patterns[style]?.test(t))score+=22;
   if(words.length>145)score-=12;score=Math.max(10,Math.min(98,score));
-  candidates.push({start:Math.max(0,start-1),end:Math.min(state.duration,end+1),text,score,approved:false});
+  const clipStart=Math.max(0,start-1);
+  const clipEnd=Math.min(state.duration,end+1,clipStart+maxLen);
+  if(clipEnd-clipStart<5)continue;
+  candidates.push({start:clipStart,end:clipEnd,text,score,approved:false});
  }
  candidates.sort((a,b)=>b.score-a.score);const chosen=[];
  for(const c of candidates){if(chosen.every(x=>Math.abs(x.start-c.start)>Math.min(18,maxLen*.45)))chosen.push(c);if(chosen.length>=wanted)break}
