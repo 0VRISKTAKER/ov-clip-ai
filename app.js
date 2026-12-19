@@ -19,7 +19,7 @@ function clearSourceSelection(){
 $("uploadTab").onclick=()=>{ clearSourceSelection();$("videoUrl").value="";$("uploadArea").classList.remove("hidden");$("linkArea").classList.add("hidden");$("uploadTab").classList.add("active");$("linkTab").classList.remove("active")};
 $("linkTab").onclick=()=>{ clearSourceSelection();$("uploadArea").classList.add("hidden");$("linkArea").classList.remove("hidden");$("linkTab").classList.add("active");$("uploadTab").classList.remove("active")};
 for(const id of ["focalX","focalY"]){$(id).addEventListener("input",()=>{$(id+"Value").textContent=$(id).value+"%"})}
-$("aspectRatio").addEventListener("change",()=>{document.querySelectorAll("#clipResults .clip-actions .primary-button").forEach(button=>{button.textContent="Export "+getExportFormat($("aspectRatio").value).label+" MP4"})});
+$("aspectRatio").addEventListener("change",()=>{$("focalControls").classList.toggle("hidden",$("aspectRatio").value==="16:9");document.querySelectorAll("#clipResults .clip-actions .primary-button").forEach(button=>{button.textContent="Export "+getExportFormat($("aspectRatio").value).label+" MP4"})});
 function waitForPreviewMetadata(timeout=30000){
  if(ui.preview.readyState>=1&&Number.isFinite(ui.preview.duration)&&ui.preview.duration>0){state.duration=ui.preview.duration;return Promise.resolve(true)}
  return new Promise((resolve,reject)=>{
