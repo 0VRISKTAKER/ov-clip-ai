@@ -1,3 +1,4 @@
+import { normalizeTranscriptChunks } from "./transcript.js";
 const $ = id => document.getElementById(id);
 const ui = {file:$("videoInput"),name:$("fileName"),preview:$("videoPreview"),previewWrap:$("videoPreviewWrap"),create:$("createClips"),progress:$("progressArea"),bar:$("progressBar"),pct:$("progressPercent"),title:$("progressText"),detail:$("progressDetail"),error:$("errorBox"),status:$("engineStatusText"),results:$("clipResults"),empty:$("emptyState"),count:$("clipCount")};
 const state={file:null,url:null,duration:0,ffmpeg:null,asr:null,clips:[],busy:false,inputName:"source.mp4"};
@@ -78,22 +79,8 @@ async function analyze(file){
  progress(38,"Transcribing speech…","Whisper is running locally. Keep this app in the foreground.");
  const model=await getASR(),transcript=await model(samples,{sampling_rate:16000,chunk_length_s:30,stride_length_s:5,return_timestamps:"chunk"});
  await ff.deleteFile("audio.wav");
- const rawChunks=Array.isArray(transcript.chunks)?transcript.chunks:[];
- const timestamp=(value)=>value===null||value===undefined||value===""?null:(Number.isFinite(Number(value))?Number(value):null);
- const chunks=rawChunks.map((chunk,index)=>{
-  const text=String(chunk.text||"").trim();
-  if(!text)return null;
-  const rawStart=timestamp(chunk.timestamp?.[0]),rawEnd=timestamp(chunk.timestamp?.[1]);
-  const previousEnd=index>0?timestamp(rawChunks[index-1]?.timestamp?.[1]):0;
-  const start=Math.max(0,rawStart??previousEnd??0);
-  const nextStart=timestamp(rawChunks[index+1]?.timestamp?.[0]);
-  const estimatedEnd=start+Math.max(1,text.split(/\s+/).length/2.5);
-  const proposedEnd=rawEnd!==null?rawEnd:estimatedEnd;
-  const end=Math.min(state.duration,Math.max(start+0.25,nextStart!==null&&nextStart>start?Math.min(proposedEnd,nextStart):proposedEnd));
-  return {start,end,text};
- }).filter(chunk=>chunk&&chunk.end>chunk.start);
- if(!chunks.length&&String(transcript.text||"").trim())chunks.push({start:0,end:Math.min(30,state.duration),text:String(transcript.text).trim()});
- return chunks;
+ const chunks=normalizeTranscriptChunks(transcript.chunks,transcript.text,state.duration);
+
 }
 const patterns={funny:/\b(lol|laugh|funny|joke|hilarious|crazy|wild|bro|bruh)\b/i,story:/\b(then|because|when i|one time|story|happened|first time|after that|finally)\b/i,hype:/\b(oh my|no way|let's go|lets go|wow|seriously|insane|unbelievable|wait)\b/i,educational:/\b(here's how|here is how|the key|important|for example|step|tip|learn|remember)\b/i};
 function rank(chunks,maxLen,style,wanted){
