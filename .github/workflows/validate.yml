@@ -1,6 +1,10 @@
 name: Validate PWA and API
 on:
   pull_request:
+
+concurrency:
+  group: validate-${{ github.ref }}
+  cancel-in-progress: true
   push:
     branches:
       - main
