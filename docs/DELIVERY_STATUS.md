@@ -6,20 +6,21 @@ Updated: 2026-12-19
 |---|---|
 | iPhone PWA shell | Existing prototype; live GitHub Pages site is unchanged |
 | Local speech transcription | Prototype on the PWA path; requires real-device validation |
-| Transcript-based clip ranking | Heuristic prototype, not multimodal intelligence |
+| Transcript-based clip ranking | Heuristic prototype with hook, speech-density and overlap scoring; not multimodal intelligence |
+| Coarse visual scene-change signal | Implemented in processor using FFmpeg sampled-frame scene detection; adds a bounded ranking signal, not object/face/action understanding |
 | Local FFmpeg export | Prototype; requires real-device validation |
 | Direct video-file URL intake | Browser path is limited by CORS; cloud direct import is allowlist-only |
 | YouTube/Twitch/Kick authenticated imports | Not implemented |
 | Cloud API and job orchestration | Worker source and D1 schema exist; Cloudflare resources and deployment are not configured |
 | Secure end-user authentication | Not implemented; API currently uses a shared prototype token boundary |
 | CPU FFmpeg + Whisper processor | Render service is deployed and its /health endpoint returns HTTP 200; storage credentials, callback configuration and real job execution are not configured or end-to-end tested |
-| Multimodal moment analysis | Not implemented; current ranking uses transcript heuristics |
+| Multimodal moment analysis | Not implemented; current ranking combines transcript heuristics with coarse scene-change counts only |
 | Timeline editor and animated captions | Not implemented; processor currently burns basic grouped-word subtitles |
 | Subject tracking and smart reframing | Not implemented; processor uses center crop/pad |
 | Production publishing integrations | Not implemented |
 
 ## Deployment notes
 
-The media processor is deployed as the Render web service `ov-clip-ai-processor` in the development branch. Its health endpoint is passing. It is not yet connected to Cloudflare D1, R2, Queues or the Worker API, and its health response should report `configured: false` until the required secrets and storage settings are supplied. The PWA currently uses its separate local-browser processing path and is not wired to this cloud processor.
+The media processor is deployed as the Render web service `ov-clip-ai-processor` in the development branch. Its health endpoint is passing. It is not yet connected to Cloudflare D1, R2, Queues or the Worker API, and its health response should report `configured: false` until the required secrets and storage settings are supplied. The PWA currently uses its separate local-browser processing path and is not wired to this cloud processor. Recent development-branch changes also add bounded scene-change sampling to candidate scoring and strict UUID validation for uploaded object keys. These changes are not live on the main-branch site.
 
 A feature is not considered complete until the full path works on a real iPhone with a representative source and produces a verified output. A successful health check is not a successful video-processing test.
