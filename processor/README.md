@@ -28,4 +28,4 @@ This is the first real processing path, not OpusClip parity. Candidate ranking i
 
 The processor ranks timestamped transcript windows using speech coverage, transcript hooks, punctuation, and overlap suppression. It also samples approximately one frame per second with FFmpeg's scene detector and adds a small capped score bonus for scene changes inside a candidate. This is only a coarse visual-interest signal: it does not identify people, objects, gameplay events, facial expressions, or semantic visual context. Scene detection is best-effort and is skipped if the detector times out or cannot run.
 
-Audio is currently encoded to AAC without a separate loudness-normalization pass. Center crop/pad is used for aspect ratios; face tracking and subject-aware reframing are not implemented.
+Rendered clips now use FFmpeg loudness normalization before AAC encoding. Center crop/pad is used for aspect ratios; face tracking and subject-aware reframing are not implemented.
