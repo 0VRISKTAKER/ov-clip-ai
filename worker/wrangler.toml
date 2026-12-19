@@ -5,7 +5,8 @@ compatibility_date = "2026-12-19"
 [vars]
 APP_ORIGINS = "https://0vrisktaker.github.io"
 IMPORT_HOSTS = ""
-# Set PROCESSOR_URL, PROCESSOR_TOKEN and PROCESSOR_CALLBACK_TOKEN as Worker secrets.
+PROCESSOR_URL = "https://ov-clip-ai-processor.onrender.com"
+# Set API_TOKEN, PROCESSOR_TOKEN and PROCESSOR_CALLBACK_TOKEN as Worker secrets.
 
 [[d1_databases]]
 binding = "DB"
@@ -18,9 +19,6 @@ bucket_name = "ov-clip-ai-media"
 
 [[queues.producers]]
 binding = "JOBS"
-queue = "ov-clip-ai-jobs"
-
-[[queues.consumers]]
 queue = "ov-clip-ai-jobs"
 max_batch_size = 1
 max_retries = 3
