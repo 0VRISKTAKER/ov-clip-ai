@@ -1,6 +1,6 @@
 const $ = id => document.getElementById(id);
 const ui = {file:$("videoInput"),name:$("fileName"),preview:$("videoPreview"),previewWrap:$("videoPreviewWrap"),create:$("createClips"),progress:$("progressArea"),bar:$("progressBar"),pct:$("progressPercent"),title:$("progressText"),detail:$("progressDetail"),error:$("errorBox"),status:$("engineStatusText"),results:$("clipResults"),empty:$("emptyState"),count:$("clipCount")};
-const state={file:null,url:null,duration:0,ffmpeg:null,asr:null,clips:[],busy:false};
+const state={file:null,url:null,duration:0,ffmpeg:null,asr:null,clips:[],busy:false,inputName:"source.mp4"};
 const fmt=n=>{n=Math.max(0,Math.floor(n||0));return Math.floor(n/60)+":"+String(n%60).padStart(2,"0")};
 function progress(p,t,d){ui.progress.classList.remove("hidden");ui.bar.style.width=p+"%";ui.pct.textContent=Math.round(p)+"%";ui.title.textContent=t;ui.detail.textContent=d}
 function error(s){ui.error.textContent=s;ui.error.classList.remove("hidden")}
@@ -47,13 +47,13 @@ function wavSamples(buffer){
 }
 async function analyze(file){
  const ff=await getFFmpeg();progress(10,"Extracting audio…","Preparing mono 16 kHz audio on this device.");
- const ext=(file.name.split(".").pop()||"mp4").toLowerCase().replace(/[^a-z0-9]/g,"").slice(0,5)||"mp4",input="source."+ext;
+ const ext=(file.name.split(".").pop()||"mp4").toLowerCase().replace(/[^a-z0-9]/g,"").slice(0,5)||"mp4",input="source."+ext;state.inputName=input;
  await ff.writeFile(input,new Uint8Array(await file.arrayBuffer()));
  await ff.exec(["-i",input,"-vn","-ac","1","-ar","16000","-c:a","pcm_s16le","audio.wav"]);
  const wav=await ff.readFile("audio.wav"),samples=wavSamples(wav.buffer.slice(wav.byteOffset,wav.byteOffset+wav.byteLength));
  progress(38,"Transcribing speech…","Whisper is running locally. Keep this app in the foreground.");
  const model=await getASR(),transcript=await model(samples,{sampling_rate:16000,chunk_length_s:30,stride_length_s:5,return_timestamps:"chunk"});
- await ff.deleteFile(input);await ff.deleteFile("audio.wav");
+ await ff.deleteFile("audio.wav");
  return (transcript.chunks||[]).map(c=>({start:Number(c.timestamp?.[0]||0),end:Number(c.timestamp?.[1]||0),text:String(c.text||"").trim()})).filter(c=>c.text);
 }
 const patterns={funny:/\b(lol|laugh|funny|joke|hilarious|crazy|wild|bro|bruh)\b/i,story:/\b(then|because|when i|one time|story|happened|first time|after that|finally)\b/i,hype:/\b(oh my|no way|let's go|lets go|wow|seriously|insane|unbelievable|wait)\b/i,educational:/\b(here's how|here is how|the key|important|for example|step|tip|learn|remember)\b/i};
@@ -91,7 +91,7 @@ async function exportClip(c,button){
  try{
   const ff=await getFFmpeg(),out="ov-clip-"+Math.floor(c.start)+"-"+Date.now()+".mp4";
   progress(76,"Rendering vertical MP4…","Center-cropping to 9:16. This can take time on iPhone.");
-  await ff.exec(["-ss",String(c.start),"-i","source.mp4","-t",String(c.end-c.start),"-vf","scale=720:1280:force_original_aspect_ratio=increase,crop=720:1280","-c:v","libx264","-preset","ultrafast","-crf","27","-c:a","aac","-b:a","128k","-movflags","+faststart",out]);
+  await ff.exec(["-ss",String(c.start),"-i",state.inputName,"-t",String(c.end-c.start),"-vf","scale=720:1280:force_original_aspect_ratio=increase,crop=720:1280","-c:v","libx264","-preset","ultrafast","-crf","27","-c:a","aac","-b:a","128k","-movflags","+faststart",out]);
   const data=await ff.readFile(out),blob=new Blob([data.buffer],{type:"video/mp4"}),url=URL.createObjectURL(blob),a=document.createElement("a");
   a.href=url;a.download=out;a.click();setTimeout(()=>URL.revokeObjectURL(url),60000);await ff.deleteFile(out);
   progress(100,"Export ready","MP4 download started. On iPhone, open the download and use Share → Save Video.");
