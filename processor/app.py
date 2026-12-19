@@ -18,8 +18,8 @@ class Settings(BaseModel):
     language:str="auto"
     momentTypes:list[str]=["best-overall"]
 class Job(BaseModel):
-    jobId:str
-    objectKey:str
+    jobId:str=Field(pattern=r"^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}$")
+    objectKey:str=Field(pattern=r"^uploads/[0-9a-fA-F-]{36}$",max_length=64)
     settings:Settings
 
 def auth(value):
