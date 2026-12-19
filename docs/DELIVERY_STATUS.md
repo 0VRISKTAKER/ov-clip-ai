@@ -9,6 +9,7 @@ Updated: 2026-12-19
 | Transcript-based clip ranking | Heuristic prototype with hook, speech-density and overlap scoring; not multimodal intelligence |
 | Coarse visual scene-change signal | Implemented in processor using FFmpeg sampled-frame scene detection; adds a bounded ranking signal, not object/face/action understanding |
 | Local FFmpeg export | Prototype; requires real-device validation |
+| Local timestamped caption sidecars | PWA can export clip-aligned SRT files from the Whisper transcript; separate from burned-in processor captions |
 | Cloud clip rendering audio | FFmpeg loudness normalization is now applied before AAC encoding; end-to-end output still unverified |
 | Direct video-file URL intake | Browser path is limited by CORS; cloud direct import is allowlist-only |
 | YouTube/Twitch/Kick authenticated imports | Not implemented |
@@ -22,6 +23,6 @@ Updated: 2026-12-19
 
 ## Deployment notes
 
-The media processor is deployed as the Render web service `ov-clip-ai-processor` in the development branch. Its health endpoint is passing. It is not yet connected to Cloudflare D1, R2, Queues or the Worker API, and its health response should report `configured: false` until the required secrets and storage settings are supplied. The PWA currently uses its separate local-browser processing path and is not wired to this cloud processor. Recent development-branch changes also add bounded scene-change sampling to candidate scoring and strict UUID validation for uploaded object keys. These changes are not live on the main-branch site.
+The media processor is deployed as the Render web service `ov-clip-ai-processor` in the development branch. Its health endpoint is passing. It is not yet connected to Cloudflare D1, R2, Queues or the Worker API, and its health response should report `configured: false` until the required secrets and storage settings are supplied. The PWA currently uses its separate local-browser processing path and is not wired to this cloud processor. Recent development-branch changes also add bounded scene-change sampling to candidate scoring, strict UUID validation for uploaded object keys, and downloadable clip-aligned SRT caption files in the local PWA. These changes are not live on the main-branch site.
 
 A feature is not considered complete until the full path works on a real iPhone with a representative source and produces a verified output. A successful health check is not a successful video-processing test.
