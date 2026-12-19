@@ -43,6 +43,20 @@ async function handle(request, env) {
   if (url.pathname === "/api/health" && request.method === "GET") {
     return json({ ok: true, service: "OV CLIP AI API", version: "0.1.0", mediaProcessorConfigured: !!env.PROCESSOR_URL }, 200, headers);
   }
+  const callbackMatch = url.pathname.match(/^\/internal\/jobs\/([0-9a-f-]{36})\/complete$/i);
+  if (callbackMatch && request.method === "POST") {
+    if (!env.PROCESSOR_CALLBACK_TOKEN || request.headers.get("Authorization") !== "Bearer " + env.PROCESSOR_CALLBACK_TOKEN) return json({ error: "Unauthorized processor callback." }, 401, headers);
+    if (!env.DB) return json({ error: "Database is not configured." }, 503, headers);
+    let body;
+    try { body = await request.json(); } catch { return json({ error: "Expected JSON body." }, 400, headers); }
+    const status = ["complete", "failed"].includes(body.status) ? body.status : null;
+    if (!status) return json({ error: "Invalid terminal job status." }, 422, headers);
+    const result = status === "complete" && body.result && Array.isArray(body.result.clips) ? JSON.stringify(body.result) : null;
+    if (status === "complete" && !result) return json({ error: "Completed jobs must include clip results." }, 422, headers);
+    const changed = await env.DB.prepare("UPDATE jobs SET status=?, progress=?, stage=?, result_json=?, error=?, updated_at=datetime('now') WHERE id=?").bind(status, status === "complete" ? 100 : 0, String(body.stage || status).slice(0, 80), result, status === "failed" ? String(body.error || "Processing failed").slice(0, 1000) : null, callbackMatch[1]).run();
+    if (!changed.meta?.changes) return json({ error: "Job not found." }, 404, headers);
+    return json({ ok: true }, 200, headers);
+  }
   if (!authorized(request, env)) return json({ error: "Unauthorized. Configure your private API token." }, 401, headers);
   if (!env.DB || !env.MEDIA || !env.JOBS) return json({ error: "Backend is not fully configured. D1, R2 and Queue bindings are required." }, 503, headers);
 
@@ -101,6 +115,17 @@ async function handle(request, env) {
     const row = await env.DB.prepare("SELECT id, status, progress, stage, result_json, error, created_at, updated_at FROM jobs WHERE id = ?").bind(jobId).first();
     if (!row) return json({ error: "Job not found." }, 404, headers);
     return json({ ...row, result: row.result_json ? JSON.parse(row.result_json) : null }, 200, headers);
+  }
+  const clipMatch = url.pathname.match(/^\/api\/jobs\/([0-9a-f-]{36})\/clips\/(\d+)$/i);
+  if (clipMatch && request.method === "GET") {
+    const row = await env.DB.prepare("SELECT result_json, status FROM jobs WHERE id = ?").bind(clipMatch[1]).first();
+    if (!row || row.status !== "complete" || !row.result_json) return json({ error: "Clip is not ready." }, 404, headers);
+    const result = JSON.parse(row.result_json);
+    const clip = result.clips?.[Number(clipMatch[2])];
+    if (!clip?.objectKey || !clip.objectKey.startsWith("outputs/" + clipMatch[1] + "/")) return json({ error: "Clip not found." }, 404, headers);
+    const object = await env.MEDIA.get(clip.objectKey);
+    if (!object) return json({ error: "Rendered clip is missing from storage." }, 404, headers);
+    return new Response(object.body, { status: 200, headers: { ...headers, "Content-Type": "video/mp4", "Content-Length": String(object.size), "Content-Disposition": "attachment; filename=\"ov-clip-" + (Number(clipMatch[2])+1) + ".mp4\"", "Cache-Control": "private, no-store" } });
   }
   return json({ error: "Not found." }, 404, headers);
 }
