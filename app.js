@@ -47,7 +47,8 @@ function wavSamples(buffer){
 }
 async function analyze(file){
  const ff=await getFFmpeg();progress(10,"Extracting audio…","Preparing mono 16 kHz audio on this device.");
- const ext=(file.name.split(".").pop()||"mp4").toLowerCase().replace(/[^a-z0-9]/g,"").slice(0,5)||"mp4",input="source."+ext;state.inputName=input;
+ const ext=(file.name.split(".").pop()||"mp4").toLowerCase().replace(/[^a-z0-9]/g,"").slice(0,5)||"mp4",input="source."+ext;if(state.inputName&&state.inputName!==input)await ff.deleteFile(state.inputName).catch(()=>{});
+ await ff.deleteFile(input).catch(()=>{});state.inputName=input;
  await ff.writeFile(input,new Uint8Array(await file.arrayBuffer()));
  await ff.exec(["-i",input,"-vn","-ac","1","-ar","16000","-c:a","pcm_s16le","audio.wav"]);
  const wav=await ff.readFile("audio.wav"),samples=wavSamples(wav.buffer.slice(wav.byteOffset,wav.byteOffset+wav.byteLength));
