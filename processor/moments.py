@@ -1,7 +1,6 @@
 """Transcript-window candidate selection for OV CLIP AI.
 
-This module deliberately keeps selection deterministic and dependency-free so
-it can be tested without loading the speech-recognition model.
+Deterministic and dependency-free so selection can be tested without loading ASR.
 """
 import re
 
@@ -9,60 +8,93 @@ HOOKS = ("wait", "what", "no way", "oh my", "bro", "insane", "crazy",
          "because", "the truth", "you won't", "listen", "watch this")
 
 
-def rank_moments(segments, duration, clip_length, limit=5):
-    """Return diverse, bounded clip windows scored from timestamped speech."""
-    duration = max(0.0, float(duration))
-    clip_length = max(5.0, min(90.0, float(clip_length)))
-    candidates = []
+def _number(value, fallback=0.0):
+    try:
+        number = float(value)
+        return number if number == number and abs(number) != float("inf") else fallback
+    except (TypeError, ValueError):
+        return fallback
 
-    for anchor in segments:
-        anchor_start = max(0.0, float(anchor.get("start", 0.0)) - 3.0)
-        if anchor_start >= duration:
-            continue
-        start = anchor_start
+
+def _overlap_ratio(a, b):
+    intersection = max(0.0, min(a["end"], b["end"]) - max(a["start"], b["start"]))
+    shorter = min(a["end"] - a["start"], b["end"] - b["start"])
+    return intersection / shorter if shorter > 0 else 0.0
+
+
+def rank_moments(segments, duration, clip_length, limit=5):
+    """Return high-signal, bounded, non-duplicative windows from timestamped speech."""
+    duration = max(0.0, _number(duration))
+    clip_length = max(5.0, min(90.0, _number(clip_length, 60.0)))
+    limit = max(1, min(10, int(_number(limit, 5))))
+    if duration < 5 or not segments:
+        return []
+
+    valid = []
+    for item in segments:
+        start = max(0.0, _number(item.get("start")))
+        end = min(duration, _number(item.get("end")))
+        text = str(item.get("text", "")).strip()
+        if text and end > start:
+            valid.append({"start": start, "end": end, "text": text})
+    if not valid:
+        return []
+
+    candidates = []
+    for anchor in valid:
+        # Leave a little lead-in so a clip does not begin on the first syllable.
+        start = max(0.0, anchor["start"] - min(3.0, clip_length * 0.1))
         end = min(duration, start + clip_length)
         if end - start < 5.0:
-            continue
-
+            start = max(0.0, end - clip_length)
         relevant = [
-            item for item in segments
-            if float(item.get("end", 0.0)) > start
-            and float(item.get("start", 0.0)) < end
+            item for item in valid
+            if item["end"] > start and item["start"] < end
         ]
-        text = " ".join(str(item.get("text", "")).strip() for item in relevant).strip()
+        text = " ".join(item["text"] for item in relevant).strip()
         words = re.findall(r"\b[\w']+\b", text)
         if len(words) < 6:
             continue
 
-        lowered = text.lower()
-        speech_seconds = sum(
-            max(0.0, min(end, float(item.get("end", 0.0)))
-                - max(start, float(item.get("start", 0.0))))
+        # Merge speech intervals before measuring coverage; overlapping ASR chunks
+        # must not inflate the score beyond the actual clip duration.
+        intervals = sorted(
+            (max(start, item["start"]), min(end, item["end"]))
             for item in relevant
         )
-        density = min(1.0, speech_seconds / max(1.0, end - start))
+        covered = 0.0
+        if intervals:
+            left, right = intervals[0]
+            for next_left, next_right in intervals[1:]:
+                if next_left <= right:
+                    right = max(right, next_right)
+                else:
+                    covered += right - left
+                    left, right = next_left, next_right
+            covered += right - left
+        density = min(1.0, covered / max(1.0, end - start))
+
+        lowered = text.lower()
+        hook_count = sum(1 for hook in HOOKS if hook in lowered)
         score = 30 + min(25, len(words) * 0.35) + density * 15
-        score += min(24, sum(1 for hook in HOOKS if hook in lowered) * 4)
+        score += min(24, hook_count * 4)
         score += 6 if "?" in text or "!" in text else 0
         score = round(min(100.0, score), 1)
-
         candidates.append({
             "start": round(start, 2),
             "end": round(end, 2),
             "score": score,
             "title": text[:90],
-            "reason": "Speech density and transcript hook signals; human review recommended.",
+            "reason": "Speech coverage and transcript hook signals; human review recommended.",
             "transcript": text,
         })
 
     candidates.sort(key=lambda item: item["score"], reverse=True)
     selected = []
     for candidate in candidates:
-        if all(
-            abs(candidate["start"] - existing["start"]) >= clip_length * 0.65
-            for existing in selected
-        ):
+        # Reject substantially overlapping clips, not merely nearby start times.
+        if all(_overlap_ratio(candidate, existing) < 0.55 for existing in selected):
             selected.append(candidate)
-        if len(selected) >= max(1, min(10, int(limit))):
+        if len(selected) >= limit:
             break
     return sorted(selected, key=lambda item: item["start"])
