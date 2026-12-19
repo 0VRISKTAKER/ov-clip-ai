@@ -11,7 +11,7 @@ $("linkTab").onclick=()=>{ $("uploadArea").classList.add("hidden");$("linkArea")
 ui.file.addEventListener("change",()=>{
  const f=ui.file.files?.[0];if(!f)return;clearError();
  if(!f.type.startsWith("video/"))return error("Please select a video file.");
- if(f.size>450*1024*1024)return error("This file is over 450 MB. Try a shorter or smaller video to protect iPhone memory.");
+ if(f.size>200*1024*1024)return error("This file is over 200 MB. For iPhone stability, try a shorter or smaller video.");
  if(state.url)URL.revokeObjectURL(state.url);
  state.file=f;state.url=URL.createObjectURL(f);state.clips=[];ui.results.replaceChildren();ui.empty.classList.remove("hidden");ui.count.textContent="0 clips";
  ui.preview.src=state.url;ui.previewWrap.classList.remove("hidden");
@@ -54,7 +54,7 @@ async function analyze(file){
  progress(38,"Transcribing speech…","Whisper is running locally. Keep this app in the foreground.");
  const model=await getASR(),transcript=await model(samples,{sampling_rate:16000,chunk_length_s:30,stride_length_s:5,return_timestamps:"chunk"});
  await ff.deleteFile("audio.wav");
- return (transcript.chunks||[]).map(c=>({start:Number(c.timestamp?.[0]||0),end:Number(c.timestamp?.[1]||0),text:String(c.text||"").trim()})).filter(c=>c.text);
+ const chunks=(transcript.chunks||[]).map(c=>({start:Number(c.timestamp?.[0]||0),end:Number(c.timestamp?.[1]||0),text:String(c.text||"").trim()})).filter(c=>c.text);\n if(!chunks.length&&transcript.text)chunks.push({start:0,end:Math.min(30,state.duration),text:String(transcript.text).trim()});\n return chunks;
 }
 const patterns={funny:/\b(lol|laugh|funny|joke|hilarious|crazy|wild|bro|bruh)\b/i,story:/\b(then|because|when i|one time|story|happened|first time|after that|finally)\b/i,hype:/\b(oh my|no way|let's go|lets go|wow|seriously|insane|unbelievable|wait)\b/i,educational:/\b(here's how|here is how|the key|important|for example|step|tip|learn|remember)\b/i};
 function rank(chunks,maxLen,style,wanted){
@@ -102,7 +102,7 @@ ui.create.addEventListener("click",async()=>{
  if(state.busy)return;clearError();
  if(!state.file)return error("Choose a video file first. Page links from YouTube, Twitch and Kick are not directly supported.");
  if(!Number.isFinite(state.duration)||state.duration<=0)return error("Wait for the video preview to finish loading.");
- if(state.duration>3600)return error("For iPhone reliability, choose a source video under one hour.");
+ if(state.duration>1200)return error("For iPhone reliability, choose a source video under 20 minutes. Longer videos can exceed browser memory limits.");
  busy(true);state.clips=[];render();
  try{
   progress(2,"Starting local AI…","First use downloads the runtime and speech model.");
