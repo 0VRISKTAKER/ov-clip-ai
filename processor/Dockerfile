@@ -6,7 +6,8 @@ WORKDIR /app
 COPY requirements.txt .
 RUN pip install --no-cache-dir -r requirements.txt
 COPY --chown=app:app app.py moments.py captions.py ./
-RUN python -m py_compile app.py moments.py captions.py
+RUN python -m py_compile app.py moments.py captions.py \
+    && ffmpeg -hide_banner -filters 2>&1 | grep -q subtitles
 RUN mkdir -p /home/app/.cache && chown -R app:app /home/app
 USER app
 ENV HOME=/home/app HF_HOME=/home/app/.cache/huggingface
