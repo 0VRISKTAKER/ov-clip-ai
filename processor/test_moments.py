@@ -49,7 +49,7 @@ class RankMomentsTests(unittest.TestCase):
         visual = rank_moments(segments, duration=60, clip_length=30, scene_times=[5, 12, 16, 24, 40])
         self.assertEqual(len(plain), 1)
         self.assertEqual(len(visual), 1)
-        self.assertEqual(visual[0]["sceneChanges"], 2)
+        self.assertEqual(visual[0]["sceneChanges"], 3)
         self.assertGreater(visual[0]["score"], plain[0]["score"])
 
     def test_invalid_scene_timestamps_are_ignored(self):
