@@ -11,6 +11,7 @@ function clearError(){ui.error.classList.add("hidden");ui.error.textContent=""}
 function busy(v){state.busy=v;ui.create.disabled=v;ui.create.textContent=v?"Working…":"✦ Analyze video & find clips"}
 $("uploadTab").onclick=()=>{ $("uploadArea").classList.remove("hidden");$("linkArea").classList.add("hidden");$("uploadTab").classList.add("active");$("linkTab").classList.remove("active")};
 $("linkTab").onclick=()=>{ $("uploadArea").classList.add("hidden");$("linkArea").classList.remove("hidden");$("linkTab").classList.add("active");$("uploadTab").classList.remove("active")};
+$("aspectRatio").addEventListener("change",()=>{document.querySelectorAll("#clipResults .clip-actions .primary-button").forEach(button=>{button.textContent="Export "+getExportFormat($("aspectRatio").value).label+" MP4"})});
 function setSourceFile(f){
  if(!f)return false;clearError();
  if(!f.type.startsWith("video/")){error("That link did not return a video file. Use a direct MP4 or MOV file URL.");return false}
@@ -126,7 +127,7 @@ function render(){
   const preview=document.createElement("button");preview.className="secondary-button";preview.textContent="Preview";preview.onclick=()=>{ui.preview.currentTime=c.start;ui.preview.play().catch(()=>{});ui.preview.scrollIntoView({behavior:"smooth",block:"center"})};
   const approve=document.createElement("button");approve.className="secondary-button";approve.textContent=c.approved?"Approved ✓":"Approve";approve.onclick=()=>{c.approved=!c.approved;approve.textContent=c.approved?"Approved ✓":"Approve";approve.classList.toggle("approved",c.approved)};
   const captions=document.createElement("button");captions.className="secondary-button";captions.textContent="Download captions (.SRT)";captions.onclick=()=>downloadCaptions(c,i);
-  const exp=document.createElement("button");exp.className="primary-button";exp.textContent="Export "+( $("aspectRatio").value==="9:16"?"vertical":$("aspectRatio").value==="1:1"?"square":"landscape" )+" MP4";exp.onclick=()=>exportClip(c,exp);
+  const exp=document.createElement("button");exp.className="primary-button";exp.textContent="Export "+getExportFormat($("aspectRatio").value).label+" MP4";exp.onclick=()=>exportClip(c,exp);
   actions.append(preview,approve,captions,exp);card.append(h,time,transcript,trim,actions);ui.results.append(card);
  });
 }
