@@ -62,9 +62,6 @@ class RankMomentsTests(unittest.TestCase):
         self.assertEqual(rank_moments([{"start": 0, "end": 4, "text": "short"}], 4, 30), [])
 
 
-if __name__ == "__main__":
-    unittest.main()
-
     def test_requested_moment_type_adds_relevant_style_signal(self):
         segments = [
             {"start": 10, "end": 20, "text": "One time when I tried this, everybody laughed because it was hilarious and funny."},
@@ -76,3 +73,6 @@ if __name__ == "__main__":
         overall_by_start = {item["start"]: item for item in overall}
         self.assertGreater(funny_by_start[7.0]["score"], overall_by_start[7.0]["score"])
         self.assertIn("funny", funny_by_start[7.0]["matchedMomentTypes"])
+
+if __name__ == "__main__":
+    unittest.main()
