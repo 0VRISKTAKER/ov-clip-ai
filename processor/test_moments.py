@@ -43,6 +43,20 @@ class RankMomentsTests(unittest.TestCase):
         clips = rank_moments(segments, duration=100, clip_length=30)
         self.assertTrue(all(0 <= c["start"] < c["end"] <= 100 for c in clips))
 
+    def test_scene_changes_add_visual_signal(self):
+        segments = [{"start": 10, "end": 20, "text": "Wait this is a very surprising moment right here!"}]
+        plain = rank_moments(segments, duration=60, clip_length=30)
+        visual = rank_moments(segments, duration=60, clip_length=30, scene_times=[5, 12, 16, 24, 40])
+        self.assertEqual(len(plain), 1)
+        self.assertEqual(len(visual), 1)
+        self.assertEqual(visual[0]["sceneChanges"], 2)
+        self.assertGreater(visual[0]["score"], plain[0]["score"])
+
+    def test_invalid_scene_timestamps_are_ignored(self):
+        segments = [{"start": 10, "end": 20, "text": "Wait this is a very surprising moment right here!"}]
+        clips = rank_moments(segments, duration=60, clip_length=30, scene_times=[-2, 12, 1000])
+        self.assertEqual(clips[0]["sceneChanges"], 1)
+
     def test_empty_or_too_short_source_returns_no_candidates(self):
         self.assertEqual(rank_moments([], duration=100, clip_length=30), [])
         self.assertEqual(rank_moments([{"start": 0, "end": 4, "text": "short"}], 4, 30), [])
