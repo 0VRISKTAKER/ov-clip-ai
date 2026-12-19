@@ -6,6 +6,12 @@ import re
 
 HOOKS = ("wait", "what", "no way", "oh my", "bro", "insane", "crazy",
          "because", "the truth", "you won't", "listen", "watch this")
+STYLE_SIGNALS = {
+    "funny": re.compile(r"\b(laugh|lol|funny|joke|hilarious|roast|bruh)\b", re.I),
+    "story": re.compile(r"\b(one time|when i|then|because|after that|finally|happened)\b", re.I),
+    "hype": re.compile(r"\b(no way|let's go|lets go|oh my|insane|unbelievable|wow|wait)\b", re.I),
+    "educational": re.compile(r"\b(here's how|here is how|important|for example|step|tip|learn|remember)\b", re.I),
+}
 
 
 def _number(value, fallback=0.0):
@@ -22,7 +28,7 @@ def _overlap_ratio(a, b):
     return intersection / shorter if shorter > 0 else 0.0
 
 
-def rank_moments(segments, duration, clip_length, limit=5, scene_times=None):
+def rank_moments(segments, duration, clip_length, limit=5, scene_times=None, moment_types=None):
     """Return high-signal, bounded, non-duplicative windows from timestamped speech."""
     duration = max(0.0, _number(duration))
     clip_length = max(5.0, min(90.0, _number(clip_length, 60.0)))
@@ -42,6 +48,8 @@ def rank_moments(segments, duration, clip_length, limit=5, scene_times=None):
 
     scene_times = sorted(_number(value, -1.0) for value in (scene_times or []))
     scene_times = [value for value in scene_times if 0 <= value <= duration]
+    selected_types = {str(value).lower() for value in (moment_types or [])}
+    active_styles = {name: pattern for name, pattern in STYLE_SIGNALS.items() if name in selected_types}
     candidates = []
     for anchor in valid:
         # Leave a little lead-in so a clip does not begin on the first syllable.
@@ -81,6 +89,8 @@ def rank_moments(segments, duration, clip_length, limit=5, scene_times=None):
         score = 30 + min(25, len(words) * 0.35) + density * 15
         score += min(24, hook_count * 4)
         score += 6 if "?" in text or "!" in text else 0
+        style_hits = [name for name, pattern in active_styles.items() if pattern.search(text)]
+        score += min(16, len(style_hits) * 8)
         # Coarse scene changes add a bounded visual-interest signal.
         scene_count = sum(1 for stamp in scene_times if start < stamp < end)
         score += min(8.0, scene_count * 1.5)
@@ -92,6 +102,7 @@ def rank_moments(segments, duration, clip_length, limit=5, scene_times=None):
             "title": text[:90],
             "reason": ("Speech coverage and transcript hook signals" + (f"; {scene_count} visual scene changes" if scene_count else "") + "; human review recommended."),
             "sceneChanges": scene_count,
+            "matchedMomentTypes": style_hits,
             "transcript": text,
         })
 
