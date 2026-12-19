@@ -47,6 +47,37 @@ def whisper():
             from faster_whisper import WhisperModel
             model=WhisperModel(os.getenv("WHISPER_MODEL","base"),device="cpu",compute_type="int8")
     return model
+def srt_time(seconds):
+    millis=max(0,int(round(seconds*1000)))
+    hours,millis=divmod(millis,3600000)
+    minutes,millis=divmod(millis,60000)
+    secs,millis=divmod(millis,1000)
+    return f"{hours:02d}:{minutes:02d}:{secs:02d},{millis:03d}"
+
+def build_captions(segments, clip_start, clip_end):
+    entries=[]
+    for segment in segments:
+        seg_start=float(segment.get("start",0)); seg_end=float(segment.get("end",seg_start))
+        if seg_end<=clip_start or seg_start>=clip_end: continue
+        words=segment.get("words") or []
+        if words:
+            groups=[]
+            for offset in range(0,len(words),5):
+                group=words[offset:offset+5]
+                text=" ".join(str(w.get("word","")).strip() for w in group).strip()
+                if text:
+                    groups.append((float(group[0].get("start",seg_start)),float(group[-1].get("end",seg_end)),text))
+        else:
+            text=str(segment.get("text","")).strip()
+            groups=[(seg_start,seg_end,text)] if text else []
+        for start,end,text in groups:
+            start=max(clip_start,start); end=min(clip_end,max(start+0.35,end))
+            if end<=start: continue
+            clean=text.replace("-->","→").replace("\\n"," ").strip()
+            entries.append((start-clip_start,end-clip_start,clean))
+    entries.sort(key=lambda item:item[0])
+    return "".join(f"{i}\\n{srt_time(start)} --> {srt_time(end)}\\n{text}\\n\\n" for i,(start,end,text) in enumerate(entries,1))
+
 def process(job):
     jid=job.jobId; store=s3(); bucket=os.environ["R2_BUCKET"]
     update(jid,status="processing",progress=2,stage="downloading")
@@ -87,13 +118,19 @@ def process(job):
             elif ratio=="1:1": vf="scale=1080:1080:force_original_aspect_ratio=increase,crop=1080:1080"; dims=[1080,1080]
             else: vf="scale=1280:720:force_original_aspect_ratio=decrease,pad=1280:720:(ow-iw)/2:(oh-ih)/2"; dims=[1280,720]
             clip=root/f"clip-{i+1}.mp4"
-            ffmpeg(["ffmpeg","-y","-ss",str(c["start"]),"-i",str(src),"-t",str(c["end"]-c["start"]),"-vf",vf,"-c:v","libx264","-preset",os.getenv("FFMPEG_PRESET","veryfast"),"-crf","23","-c:a","aac","-b:a","128k","-movflags","+faststart",str(clip)])
+            caption_file=root/f"captions-{i+1}.srt"
+            caption_file.write_text(build_captions(transcript,c["start"],c["end"]),encoding="utf-8")
+            font_size=18 if ratio=="9:16" else (22 if ratio=="1:1" else 26)
+            margin=110 if ratio=="9:16" else (72 if ratio=="1:1" else 42)
+            style=f"FontName=DejaVu Sans,FontSize={font_size},PrimaryColour=&H00FFFFFF,OutlineColour=&H00000000,BorderStyle=1,Outline=3,Shadow=1,Alignment=2,MarginV={margin}"
+            caption_filter=f"subtitles=filename='{caption_file}':force_style='{style}'"
+            ffmpeg(["ffmpeg","-y","-ss",str(c["start"]),"-i",str(src),"-t",str(c["end"]-c["start"]),"-vf",vf+","+caption_filter,"-c:v","libx264","-preset",os.getenv("FFMPEG_PRESET","veryfast"),"-crf","23","-c:a","aac","-b:a","128k","-movflags","+faststart",str(clip)])
             key=f"outputs/{jid}/clip-{i+1}.mp4"
             store.upload_file(str(clip),bucket,key,ExtraArgs={"ContentType":"video/mp4"})
             outputs.append({**c,"objectKey":key,"width":dims[0],"height":dims[1],"duration":round(c["end"]-c["start"],2)})
         transcript_key=f"outputs/{jid}/transcript.json"
         store.put_object(Bucket=bucket,Key=transcript_key,Body=json.dumps({"language":info.language,"segments":transcript}).encode(),ContentType="application/json")
-        result={"clips":outputs,"transcriptObjectKey":transcript_key,"sourceDuration":duration,"detectedLanguage":info.language,"engine":"faster-whisper+ffmpeg","analysisType":"transcript-heuristic"}
+        result={"clips":outputs,"transcriptObjectKey":transcript_key,"sourceDuration":duration,"detectedLanguage":info.language,"engine":"faster-whisper+ffmpeg","analysisType":"transcript-heuristic","captionStyle":"burned-in-word-groups"}
         update(jid,status="complete",progress=100,stage="complete",result=result)
         callback(jid,{"status":"complete","progress":100,"stage":"complete","result":result})
 
