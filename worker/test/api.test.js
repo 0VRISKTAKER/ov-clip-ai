@@ -114,3 +114,24 @@ test("queue submission cannot overwrite a fast terminal processor callback", asy
     globalThis.fetch = originalFetch;
   }
 });
+
+
+test("late processor callbacks cannot overwrite terminal job states", async () => {
+  let updateSql = "";
+  const env = {
+    PROCESSOR_CALLBACK_TOKEN: "callback-secret",
+    DB: mockDb((sql) => {
+      updateSql = sql;
+      // Simulate D1 refusing to change a job already marked complete.
+      return { meta: { changes: 0 } };
+    })
+  };
+  const url = "https://api.example.test/internal/jobs/123e4567-e89b-12d3-a456-426614174000/complete";
+  const response = await worker.fetch(new Request(url, {
+    method: "POST",
+    headers: { "content-type": "application/json", authorization: "Bearer callback-secret" },
+    body: JSON.stringify({ status: "processing", progress: 70, stage: "transcribing" })
+  }), env);
+  assert.equal(response.status, 404);
+  assert.match(updateSql, /status NOT IN \\('complete','failed','cancelled','blocked'\\)/);
+});
