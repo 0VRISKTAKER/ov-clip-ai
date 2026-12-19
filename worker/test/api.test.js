@@ -259,7 +259,7 @@ test("queue submission marks the job failed after its retry budget is exhausted"
     assert.equal(message.acked, true);
     assert.equal(message.retried, false);
     assert.match(updates[0].sql, /status='failed'/);
-    assert.equal(updates[0].args[0], "processor unavailable");
+    assert.equal(updates[0].args[0], "Processor returned HTTP 503");
   } finally {
     globalThis.fetch = originalFetch;
   }
