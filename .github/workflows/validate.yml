@@ -33,7 +33,7 @@ jobs:
           if missing:
               raise SystemExit("Missing processor env examples: " + ", ".join(missing))
           PY
-          (cd processor && python -m unittest -v test_*.py)
+          (cd processor && python -m unittest discover -v -p 'test_*.py')
       - name: Test API security and health behavior
         run: |
           cd worker
