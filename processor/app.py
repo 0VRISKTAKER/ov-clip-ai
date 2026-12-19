@@ -26,6 +26,9 @@ def auth(value):
         raise HTTPException(401,"Unauthorized")
 def update(jid,**kw):
     with lock: jobs.setdefault(jid,{}).update(kw)
+    if "progress" in kw and kw.get("stage"):
+        try: callback(jid,{"status":"processing","progress":int(kw["progress"]),"stage":str(kw["stage"])})
+        except Exception: pass
 def s3():
     return boto3.client("s3",endpoint_url=os.environ["R2_ENDPOINT"],aws_access_key_id=os.environ["R2_ACCESS_KEY_ID"],aws_secret_access_key=os.environ["R2_SECRET_ACCESS_KEY"],region_name="auto",config=Config(signature_version="s3v4"))
 def callback(jid,payload):
