@@ -236,3 +236,31 @@ test("job settings clamp manual focal point coordinates", async () => {
   assert.equal(storedSettings.focalX, 100);
   assert.equal(storedSettings.focalY, 0);
 });
+
+test("queue submission marks the job failed after its retry budget is exhausted", async () => {
+  const updates = [];
+  const env = {
+    PROCESSOR_URL: "https://processor.example.test",
+    PROCESSOR_TOKEN: "processor-secret",
+    DB: mockDb((sql, args) => { updates.push({ sql, args }); return { meta: { changes: 1 } }; })
+  };
+  const message = {
+    attempts: 3,
+    body: { jobId: "123e4567-e89b-12d3-a456-426614174000", objectKey: "uploads/test", settings: {} },
+    acked: false,
+    retried: false,
+    ack() { this.acked = true; },
+    retry() { this.retried = true; }
+  };
+  const originalFetch = globalThis.fetch;
+  globalThis.fetch = async () => new Response("processor unavailable", { status: 503 });
+  try {
+    await worker.queue({ messages: [message] }, env);
+    assert.equal(message.acked, true);
+    assert.equal(message.retried, false);
+    assert.match(updates[0].sql, /status='failed'/);
+    assert.equal(updates[0].args[0], "processor unavailable");
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
