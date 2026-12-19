@@ -10,10 +10,10 @@ Updated: 2026-12-19
 | Local FFmpeg export | Prototype; requires real-device validation |
 | Direct video-file URL intake | Code path added on repair branch; host CORS and file constraints apply |
 | YouTube/Twitch/Kick authenticated imports | Not implemented |
-| Cloud API and job orchestration | Initial Worker scaffold added in this branch |
-| Secure user authentication | Not implemented |
-| External media processor | Not implemented |
-| Multimodal moment analysis | Not implemented |
+| Cloud API and job orchestration | Implemented in source; not deployed |
+| Secure user authentication | Not implemented; prototype token boundary only |
+| CPU FFmpeg + Whisper processor | Implemented in source; not deployed or end-to-end tested |
+| Multimodal moment analysis | Not implemented; current ranking uses transcript heuristics |
 | Timeline editor and animated captions | Not implemented |
 | Subject tracking and smart reframing | Not implemented |
 | Production publishing integrations | Not implemented |
