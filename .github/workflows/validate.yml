@@ -39,4 +39,4 @@ jobs:
           npm test
       - name: Verify required app elements
         run: |
-          node --input-type=module -e 'import fs from "node:fs"; const html=fs.readFileSync("index.html","utf8"); const ids=["videoInput","videoPreview","createClips","progressArea","clipResults","clipCount","errorBox","engineStatusText","clipLength","clipStyle","clipCountSetting"]; const missing=ids.filter(id=>!html.includes("id="+String.fromCharCode(34)+id+String.fromCharCode(34))); if(missing.length){console.error("Missing IDs:",missing.join(", "));process.exit(1)}'
+          node --input-type=module -e 'import fs from "node:fs"; const html=fs.readFileSync("index.html","utf8"); const ids=["videoInput","videoPreview","createClips","progressArea","clipResults","clipCount","errorBox","engineStatusText","clipLength","clipStyle","clipCountSetting","aspectRatio"]; const missing=ids.filter(id=>!html.includes("id="+String.fromCharCode(34)+id+String.fromCharCode(34))); if(missing.length){console.error("Missing IDs:",missing.join(", "));process.exit(1)}'
