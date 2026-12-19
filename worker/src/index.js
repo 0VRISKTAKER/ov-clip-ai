@@ -20,10 +20,16 @@ function cors(request, env) {
   }
   return headers;
 }
+function constantTimeEqual(a, b) {
+  if (typeof a !== "string" || typeof b !== "string" || a.length !== b.length) return false;
+  let mismatch = 0;
+  for (let i = 0; i < a.length; i++) mismatch |= a.charCodeAt(i) ^ b.charCodeAt(i);
+  return mismatch === 0;
+}
 function authorized(request, env) {
   const expected = env.API_TOKEN;
   const actual = request.headers.get("Authorization") || "";
-  return !!expected && actual === `Bearer ${expected}`;
+  return !!expected && constantTimeEqual(actual, `Bearer ${expected}`);
 }
 function id() { return crypto.randomUUID(); }
 function safeId(value) { return ID_RE.test(value || ""); }
@@ -46,10 +52,11 @@ async function handle(request, env) {
   }
   const callbackMatch = url.pathname.match(/^\/internal\/jobs\/([0-9a-f-]{36})\/complete$/i);
   if (callbackMatch && request.method === "POST") {
-    if (!env.PROCESSOR_CALLBACK_TOKEN || request.headers.get("Authorization") !== "Bearer " + env.PROCESSOR_CALLBACK_TOKEN) return json({ error: "Unauthorized processor callback." }, 401, headers);
+    if (!env.PROCESSOR_CALLBACK_TOKEN || !constantTimeEqual(request.headers.get("Authorization") || "", "Bearer " + env.PROCESSOR_CALLBACK_TOKEN)) return json({ error: "Unauthorized processor callback." }, 401, headers);
     if (!env.DB) return json({ error: "Database is not configured." }, 503, headers);
     let body;
     try { body = await request.json(); } catch { return json({ error: "Expected JSON body." }, 400, headers); }
+    if (!body || typeof body !== "object" || Array.isArray(body)) return json({ error: "Expected a JSON object." }, 400, headers);
     const status = ["processing", "complete", "failed"].includes(body.status) ? body.status : null;
     if (!status) return json({ error: "Invalid job status." }, 422, headers);
     const result = status === "complete" && body.result && Array.isArray(body.result.clips) ? JSON.stringify(body.result) : null;
@@ -75,8 +82,9 @@ async function handle(request, env) {
   if (url.pathname === "/api/imports/direct" && request.method === "POST") {
     let body;
     try { body = await request.json(); } catch { return json({ error: "Expected JSON body." }, 400, headers); }
+    if (!body || typeof body !== "object" || Array.isArray(body)) return json({ error: "Expected a JSON object." }, 400, headers);
     let source;
-    try { source = allowedImportUrl(body.url, env); } catch (e) { return json({ error: e.message }, 422, headers); }
+    try { source = allowedImportUrl(body.url, env); catch (e) { return json({ error: e.message }, 422, headers); }
     if (!env.MEDIA) return json({ error: "Media storage is not configured." }, 503, headers);
     let response;
     try { response = await fetch(source.href, { redirect: "manual", headers: { "User-Agent": "OV-CLIP-AI/0.1 media importer" } }); }
@@ -96,6 +104,7 @@ async function handle(request, env) {
     if (!env.DB || !env.MEDIA || !env.JOBS) return json({ error: "Job processing is not fully configured. D1, R2 and Queue bindings are required." }, 503, headers);
     let body;
     try { body = await request.json(); } catch { return json({ error: "Expected JSON body." }, 400, headers); }
+    if (!body || typeof body !== "object" || Array.isArray(body)) return json({ error: "Expected a JSON object." }, 400, headers);
     const objectKey = String(body.objectKey || "");
     if (!UPLOAD_KEY_RE.test(objectKey)) return json({ error: "A valid uploaded media object ID is required." }, 422, headers);
     const object = await env.MEDIA.head(objectKey);
