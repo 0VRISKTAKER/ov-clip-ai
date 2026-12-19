@@ -2,10 +2,24 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import worker from "../src/index.js";
 
-const env = { APP_ORIGINS: "https://0vrisktaker.github.io" };
+const appEnv = { APP_ORIGINS: "https://0vrisktaker.github.io" };
+
+function mockDb(onRun) {
+  return {
+    prepare(sql) {
+      return {
+        bind(...args) {
+          return {
+            run: async () => onRun(sql, args)
+          };
+        }
+      };
+    }
+  };
+}
 
 test("health endpoint reports API status without exposing secrets", async () => {
-  const response = await worker.fetch(new Request("https://api.example.test/api/health"), env);
+  const response = await worker.fetch(new Request("https://api.example.test/api/health"), appEnv);
   assert.equal(response.status, 200);
   const body = await response.json();
   assert.equal(body.ok, true);
@@ -15,19 +29,22 @@ test("health endpoint reports API status without exposing secrets", async () => 
 
 test("private endpoints reject missing credentials", async () => {
   const response = await worker.fetch(new Request("https://api.example.test/api/jobs", {
-    method: "POST", headers: { "content-type": "application/json" }, body: "{}"
-  }), env);
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: "{}"
+  }), appEnv);
   assert.equal(response.status, 401);
 });
 
 test("CORS only reflects the configured app origin", async () => {
   const allowed = await worker.fetch(new Request("https://api.example.test/api/health", {
     headers: { Origin: "https://0vrisktaker.github.io" }
-  }), env);
+  }), appEnv);
   assert.equal(allowed.headers.get("access-control-allow-origin"), "https://0vrisktaker.github.io");
+
   const denied = await worker.fetch(new Request("https://api.example.test/api/health", {
     headers: { Origin: "https://attacker.example" }
-  }), env);
+  }), appEnv);
   assert.equal(denied.headers.get("access-control-allow-origin"), null);
 });
 
@@ -35,37 +52,64 @@ test("processor callbacks require their own secret and persist progress", async 
   const updates = [];
   const env = {
     PROCESSOR_CALLBACK_TOKEN: "callback-secret",
-    DB: { prepare(sql) { return { bind(...args) { return { run: async () => { updates.push({sql,args}); return {meta:{changes:1}}; } }; } }; } }
+    DB: mockDb((sql, args) => {
+      updates.push({ sql, args });
+      return { meta: { changes: 1 } };
+    })
   };
-  const denied = await worker.fetch(new Request("https://api.example.test/internal/jobs/123e4567-e89b-12d3-a456-426614174000/complete", {
-    method:"POST", headers:{"content-type":"application/json"}, body:JSON.stringify({status:"processing",progress:30})
+  const url = "https://api.example.test/internal/jobs/123e4567-e89b-12d3-a456-426614174000/complete";
+
+  const denied = await worker.fetch(new Request(url, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ status: "processing", progress: 30 })
   }), env);
-  assert.equal(denied.status,401);
-  const accepted = await worker.fetch(new Request("https://api.example.test/internal/jobs/123e4567-e89b-12d3-a456-426614174000/complete", {
-    method:"POST", headers:{"content-type":"application/json","authorization":"Bearer callback-secret"},
-    body:JSON.stringify({status:"processing",progress:30,stage:"transcribing"})
+  assert.equal(denied.status, 401);
+
+  const accepted = await worker.fetch(new Request(url, {
+    method: "POST",
+    headers: { "content-type": "application/json", authorization: "Bearer callback-secret" },
+    body: JSON.stringify({ status: "processing", progress: 30, stage: "transcribing" })
   }), env);
-  assert.equal(accepted.status,200);
-  assert.equal(updates.length,1);
-  assert.equal(updates[0].args[0],"processing");
-  assert.equal(updates[0].args[1],30);
+  assert.equal(accepted.status, 200);
+  assert.equal(updates.length, 1);
+  assert.equal(updates[0].args[0], "processing");
+  assert.equal(updates[0].args[1], 30);
 });
+
 test("queue submission cannot overwrite a fast terminal processor callback", async () => {
   const updates = [];
   const originalFetch = globalThis.fetch;
-  globalThis.fetch = async () => new Response(JSON.stringify({ jobId: "123e4567-e89b-12d3-a456-426614174000", status: "queued" }), {
-    status: 202, headers: { "content-type": "application/json" }
-  });
+  globalThis.fetch = async () => new Response(JSON.stringify({
+    jobId: "123e4567-e89b-12d3-a456-426614174000",
+    status: "queued"
+  }), { status: 202, headers: { "content-type": "application/json" } });
+
   try {
     const env = {
       PROCESSOR_URL: "https://processor.example.test",
       PROCESSOR_TOKEN: "processor-secret",
-      DB: { prepare(sql) { return { bind(...args) { return { run: async () => { updates.push({ sql, args }); return { meta: { changes: 1 } }; } }; } }; }
+      DB: mockDb((sql, args) => {
+        updates.push({ sql, args });
+        return { meta: { changes: 1 } };
+      })
     };
-    const message = { body: { jobId: "123e4567-e89b-12d3-a456-426614174000", objectKey: "uploads/test", settings: {} }, ack() {}, retry() {} };
+    const message = {
+      body: {
+        jobId: "123e4567-e89b-12d3-a456-426614174000",
+        objectKey: "uploads/test",
+        settings: {}
+      },
+      ack() {},
+      retry() {}
+    };
+
     await worker.queue({ messages: [message] }, env);
     assert.equal(updates.length, 1);
-    assert.match(updates[0].sql, /CASE WHEN status IN \('queued','retrying'\) THEN 'processing' ELSE status END/);
+    assert.match(
+      updates[0].sql,
+      /CASE WHEN status IN \('queued','retrying'\) THEN 'processing' ELSE status END/
+    );
   } finally {
     globalThis.fetch = originalFetch;
   }
