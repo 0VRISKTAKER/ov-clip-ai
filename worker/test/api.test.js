@@ -133,5 +133,5 @@ test("late processor callbacks cannot overwrite terminal job states", async () =
     body: JSON.stringify({ status: "processing", progress: 70, stage: "transcribing" })
   }), env);
   assert.equal(response.status, 404);
-  assert.match(updateSql, /status NOT IN \\('complete','failed','cancelled','blocked'\\)/);
+  assert.ok(updateSql.includes("status NOT IN ('complete','failed','cancelled','blocked')"));
 });
