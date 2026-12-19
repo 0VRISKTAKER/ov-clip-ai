@@ -37,3 +37,12 @@ test("ignores empty chunks and empty transcripts", () => {
   assert.deepEqual(normalizeTranscriptChunks([{ timestamp: [0, 1], text: " " }], "", 10), []);
   assert.deepEqual(normalizeTranscriptChunks([], "", 10), []);
 });
+
+test("splits un-timestamped full transcripts into bounded speech windows", () => {
+  const words = Array.from({ length: 45 }, (_, i) => "word" + i).join(" ");
+  const chunks = normalizeTranscriptChunks([], words, 90);
+  assert.equal(chunks.length, 3);
+  assert.equal(chunks[0].start, 0);
+  assert.equal(chunks.at(-1).end, 90);
+  assert.ok(chunks.every(x => x.end > x.start && x.end - x.start <= 40));
+});
