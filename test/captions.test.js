@@ -18,3 +18,8 @@ test("clips caption times to the selected clip and preserves text", () => {
 test("returns an empty string when no captions overlap", () => {
   assert.equal(buildSrt([{ start: 30, end: 35, text: "later" }], 0, 20), "");
 });
+
+test("sanitizes multiline text and SRT arrow tokens", () => {
+  const srt = buildSrt([{ start: 0, end: 3, text: "first line\\nsecond --> line" }], 0, 5);
+  assert.equal(srt, "1\\n00:00:00,000 --> 00:00:03,000\\nfirst line second → line\\n");
+});
