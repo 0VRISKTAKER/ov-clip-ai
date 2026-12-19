@@ -46,3 +46,13 @@ test("splits un-timestamped full transcripts into bounded speech windows", () =>
   assert.equal(chunks.at(-1).end, 90);
   assert.ok(chunks.every(x => x.end > x.start && x.end - x.start <= 40));
 });
+
+test("falls back when every Whisper chunk is missing timestamps", () => {
+  const chunks = normalizeTranscriptChunks([
+    { timestamp: [null, null], text: "First untimed segment" },
+    { timestamp: [null, null], text: "Second untimed segment" }
+  ], "First untimed segment. Second untimed segment.", 24);
+  assert.ok(chunks.length > 0);
+  assert.equal(chunks[0].start, 0);
+  assert.equal(chunks.at(-1).end, 24);
+});
