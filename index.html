@@ -1,23 +1,128 @@
-<!doctype html>
+<!DOCTYPE html>
 <html lang="en">
 <head>
-  <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-  <meta name="theme-color" content="#090b12"><meta name="apple-mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
-  <meta name="description" content="OV CLIP AI — private, on-device video clipping studio.">
-  <link rel="manifest" href="manifest.webmanifest"><link rel="apple-touch-icon" href="icon-192.png"><link rel="stylesheet" href="style.css">
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#090a10">
+  <meta name="description" content="OV CLIP AI — Intelligent video clipping studio">
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="stylesheet" href="style.css">
   <title>OV CLIP AI</title>
 </head>
 <body>
-  <header class="topbar"><div class="brand"><div class="logo">OV</div><div><strong>OV CLIP AI</strong><small>ON-DEVICE CLIPPING STUDIO</small></div></div><span id="netStatus" class="pill">Checking connection…</span></header>
-  <main>
-    <section class="hero"><div class="eyebrow">YOUR PHONE. YOUR CONTENT. YOUR AI.</div><h1>Turn long videos<br><span>into moments.</span></h1><p>Transcribe, find strong moments, create vertical clips and export — directly on your iPhone.</p></section>
-    <section class="panel model-panel"><div class="panel-head"><div><div class="eyebrow">LOCAL AI ENGINE</div><h2>Prepare your AI</h2></div><span id="modelState" class="status-dot">Not downloaded</span></div><p class="muted">Download the small English Whisper model once while online. After it is cached, transcription can run offline. Keep OV CLIP AI open during the download.</p><div class="progress"><div id="modelProgress"></div></div><div class="row"><button id="downloadModel" class="button primary">Download AI model</button><button id="clearModel" class="button ghost">Clear</button></div><small class="hint">Model: Whisper Tiny English · model files may be several dozen MB. Your video and transcript stay on this device.</small></section>
-    <section class="panel"><div class="eyebrow">01 / SOURCE VIDEO</div><h2>Choose a video</h2><label class="dropzone" for="videoFile"><span class="upload-icon">＋</span><strong>Tap to choose a video</strong><small>From Photos or Files · MP4 / MOV · start with shorter videos (under 5 minutes)</small></label><input id="videoFile" type="file" accept="video/*" hidden><div id="videoMeta" class="muted small"></div><video id="sourceVideo" controls playsinline hidden></video><div class="row settings"><label>Clip length<select id="clipLength"><option value="30">20–30 seconds</option><option value="45" selected>30–45 seconds</option><option value="60">45–60 seconds</option></select></label><label>Format<select id="aspect"><option value="9:16">Vertical 9:16</option><option value="1:1">Square 1:1</option><option value="16:9">Original 16:9</option></select></label></div><button id="analyze" class="button primary wide" disabled>Analyze video on this iPhone</button><div id="analysisStatus" class="muted small" aria-live="polite"></div></section>
-    <section class="panel"><div class="eyebrow">02 / TRANSCRIPT</div><div class="panel-head"><h2>Transcript</h2><span id="transcriptCount" class="muted small">Not analyzed</span></div><textarea id="transcript" placeholder="Your local transcript will appear here…" rows="5"></textarea><p class="hint">You can edit the transcript. Times are estimated from speech segments and may need a quick review.</p></section>
-    <section class="panel"><div class="eyebrow">03 / CLIP PICKS</div><div class="panel-head"><h2>Potential highlights</h2><span id="clipCount" class="muted small">0 clips</span></div><div id="clips" class="clips empty">Analyze a video to find promising moments.</div></section>
-    <section class="panel"><div class="eyebrow">04 / EXPORT</div><h2>Make your clip</h2><p class="muted">Choose a suggested moment above, then export a trimmed video. Vertical crop is centered. Export uses your iPhone's browser memory, so start with shorter videos.</p><div id="exportStatus" class="muted small"></div><button id="exportClip" class="button primary wide" disabled>Export selected clip</button><a id="downloadLink" class="button success wide hidden" download="ov-clip.mp4">Save exported clip</a></section>
-    <section class="panel privacy"><div class="eyebrow">PRIVATE BY DESIGN</div><h2>Your media stays yours.</h2><p class="muted">This edition processes video locally in your browser. No account, paid AI API, or cloud upload is required. Optional online discovery is not enabled in this offline-first test build.</p></section>
+  <header class="topbar">
+    <a class="brand" href="#">
+      <span class="brand-icon">OV</span>
+      <span>OV CLIP <b>AI</b></span>
+    </a>
+    <span class="status"><i></i> ON-DEVICE STUDIO</span>
+  </header>
+
+  <main class="app">
+    <section class="welcome">
+      <p class="eyebrow">YOUR PERSONAL AI CLIPPING STUDIO</p>
+      <h1>Turn long videos<br>into <span>viral moments.</span></h1>
+      <p class="subheading">Find the moments people want to watch. Create, caption and export short-form clips.</p>
+    </section>
+
+    <section class="workspace">
+      <div class="section-heading">
+        <div>
+          <p class="eyebrow">01 / START CREATING</p>
+          <h2>New project</h2>
+        </div>
+        <span class="free-tag">YOUR STUDIO</span>
+      </div>
+
+      <div class="source-tabs">
+        <button class="tab active" id="uploadTab">Upload video</button>
+        <button class="tab" id="linkTab">Video link</button>
+      </div>
+
+      <div class="upload-area" id="uploadArea">
+        <div class="upload-icon">↑</div>
+        <h3>Drop your video here</h3>
+        <p>Or choose a video from your iPhone</p>
+        <label class="primary-button" for="videoInput">Choose video</label>
+        <input id="videoInput" type="file" accept="video/*" hidden>
+        <p class="file-note" id="fileName">MP4, MOV and other supported formats</p>
+      </div>
+
+      <div class="link-area hidden" id="linkArea">
+        <label for="videoUrl">Paste a video URL</label>
+        <input id="videoUrl" type="url" placeholder="https://...">
+        <p class="file-note">Only supported, accessible videos and authorized sources can be processed.</p>
+      </div>
+
+      <div class="settings">
+        <label for="clipLength">Clip length</label>
+        <select id="clipLength">
+          <option value="30">Up to 30 seconds</option>
+          <option value="60" selected>Up to 60 seconds</option>
+          <option value="90">Up to 90 seconds</option>
+        </select>
+
+        <label for="clipStyle">What moments should AI find?</label>
+        <select id="clipStyle">
+          <option value="all">Best overall moments</option>
+          <option value="funny">Funny moments</option>
+          <option value="story">Stories and conversations</option>
+          <option value="hype">Reactions and hype moments</option>
+          <option value="educational">Informative moments</option>
+        </select>
+
+        <label for="captionStyle">Caption style</label>
+        <select id="captionStyle">
+          <option value="bold">Bold captions</option>
+          <option value="clean">Clean captions</option>
+          <option value="highlight">Highlighted keywords</option>
+        </select>
+      </div>
+
+      <button class="create-button" id="createClips">
+        <span>✦</span> Find my best clips
+      </button>
+
+      <div class="progress hidden" id="progressArea">
+        <div class="progress-heading">
+          <span id="progressText">Preparing your video...</span>
+          <span id="progressPercent">0%</span>
+        </div>
+        <div class="progress-track"><div id="progressBar"></div></div>
+        <p id="progressDetail">Your video stays on your device during local processing.</p>
+      </div>
+    </section>
+
+    <section class="results">
+      <div class="section-heading">
+        <div>
+          <p class="eyebrow">02 / YOUR CONTENT</p>
+          <h2>Generated clips</h2>
+        </div>
+        <span class="clip-count" id="clipCount">0 clips</span>
+      </div>
+      <div class="empty-state" id="emptyState">
+        <div class="empty-icon">▶</div>
+        <h3>Your clips will appear here</h3>
+        <p>Upload a video to discover moments worth sharing.</p>
+      </div>
+      <div id="clipResults" class="clip-results"></div>
+    </section>
+
+    <section class="features">
+      <p class="eyebrow">03 / THE WORKFLOW</p>
+      <h2>Made for creators.</h2>
+      <div class="feature-grid">
+        <article><span>✦</span><h3>AI moment detection</h3><p>Find hooks, stories, reactions and engaging moments.</p></article>
+        <article><span>▣</span><h3>Smart captions</h3><p>Make your clips easier to watch without sound.</p></article>
+        <article><span>↗</span><h3>Vertical framing</h3><p>Prepare content for Shorts, Reels and TikTok.</p></article>
+        <article><span>⌁</span><h3>Creator control</h3><p>Review and approve clips before exporting.</p></article>
+      </div>
+    </section>
+
+    <footer>OV CLIP AI · BUILT FOR CREATORS · iPHONE EDITION</footer>
   </main>
-  <footer>OV CLIP AI · iPHONE PWA · LOCAL PROCESSING</footer>
+
   <script type="module" src="app.js"></script>
-</body></html>
+</body>
+</html>
