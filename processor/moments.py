@@ -22,7 +22,7 @@ def _overlap_ratio(a, b):
     return intersection / shorter if shorter > 0 else 0.0
 
 
-def rank_moments(segments, duration, clip_length, limit=5):
+def rank_moments(segments, duration, clip_length, limit=5, scene_times=None):
     """Return high-signal, bounded, non-duplicative windows from timestamped speech."""
     duration = max(0.0, _number(duration))
     clip_length = max(5.0, min(90.0, _number(clip_length, 60.0)))
@@ -40,6 +40,8 @@ def rank_moments(segments, duration, clip_length, limit=5):
     if not valid:
         return []
 
+    scene_times = sorted(_number(value, -1.0) for value in (scene_times or []))
+    scene_times = [value for value in scene_times if 0 <= value <= duration]
     candidates = []
     for anchor in valid:
         # Leave a little lead-in so a clip does not begin on the first syllable.
@@ -79,13 +81,17 @@ def rank_moments(segments, duration, clip_length, limit=5):
         score = 30 + min(25, len(words) * 0.35) + density * 15
         score += min(24, hook_count * 4)
         score += 6 if "?" in text or "!" in text else 0
+        # Coarse scene changes add a bounded visual-interest signal.
+        scene_count = sum(1 for stamp in scene_times if start < stamp < end)
+        score += min(8.0, scene_count * 1.5)
         score = round(min(100.0, score), 1)
         candidates.append({
             "start": round(start, 2),
             "end": round(end, 2),
             "score": score,
             "title": text[:90],
-            "reason": "Speech coverage and transcript hook signals; human review recommended.",
+            "reason": ("Speech coverage and transcript hook signals" + (f"; {scene_count} visual scene changes" if scene_count else "") + "; human review recommended."),
+            "sceneChanges": scene_count,
             "transcript": text,
         })
 
