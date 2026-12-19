@@ -1,15 +1,16 @@
 name: Validate PWA and API
 on:
   pull_request:
-
-concurrency:
-  group: validate-${{ github.ref }}
-  cancel-in-progress: true
   push:
     branches:
       - main
       - repair/ov-clip-ai-engine
       - platform/ov-clip-ai-foundation
+
+concurrency:
+  group: validate-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   syntax:
     runs-on: ubuntu-latest
