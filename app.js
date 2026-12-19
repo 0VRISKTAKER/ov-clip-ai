@@ -24,7 +24,7 @@ ui.file.addEventListener("change",()=>setSourceFile(ui.file.files?.[0]));
 async function loadVideoLink(){
  const raw=$("videoUrl").value.trim();if(!raw){error("Paste a video URL first.");return false}
  let parsed;try{parsed=new URL(raw)}catch{error("Enter a valid video URL.");return false}
- if(/(^|\\.)((youtube\\.com)|(youtu\\.be)|(twitch\\.tv)|(kick\\.com))$/i.test(parsed.hostname)){
+ if(/(^|\.)((youtube\.com)|(youtu\.be)|(twitch\.tv)|(kick\.com))$/i.test(parsed.hostname)){
   error("YouTube, Twitch and Kick page links cannot be imported directly by this iPhone-only app. Their video streams are protected or blocked from browser access. Use a video file you own, or paste a direct MP4/MOV file URL.");return false;
  }
  progress(3,"Loading video link…","Checking whether this URL serves a video file that Safari can access.");
@@ -32,10 +32,10 @@ async function loadVideoLink(){
   const response=await fetch(parsed.href,{mode:"cors"});
   if(!response.ok)throw Error("The video host returned HTTP "+response.status);
   const type=(response.headers.get("content-type")||"").split(";")[0].toLowerCase();
-  if(!type.startsWith("video/")&&!/\\.(mp4|mov|webm|m4v)(?:$|[?#])/i.test(parsed.pathname+parsed.search))throw Error("This is a webpage, not a direct video-file URL.");
+  if(!type.startsWith("video/")&&!/\.(mp4|mov|webm|m4v)(?:$|[?#])/i.test(parsed.pathname+parsed.search))throw Error("This is a webpage, not a direct video-file URL.");
   const blob=await response.blob();
   if(!blob.size)throw Error("The video file was empty.");
-  const ext=(parsed.pathname.match(/\\.(mp4|mov|webm|m4v)$/i)||[])[1]||"mp4";
+  const ext=(parsed.pathname.match(/\.(mp4|mov|webm|m4v)$/i)||[])[1]||"mp4";
   return setSourceFile(new File([blob],"linked-video."+ext,{type:type.startsWith("video/")?type:"video/mp4"}));
  }catch(e){
   error("Could not load that video URL: "+(e.message||e)+". The host may block browser access (CORS). Try a direct, public MP4/MOV URL or upload the file.");
