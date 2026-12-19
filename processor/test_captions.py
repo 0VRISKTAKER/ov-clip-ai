@@ -11,7 +11,7 @@ class CaptionTests(unittest.TestCase):
                 {"start": 1.5, "end": 2.0, "word": "world!"}
             ]
         }], 1, 3)
-        self.assertIn(r"{\\kf40}Hello {\\kf50}world!", ass)
+        self.assertIn(r"{\kf40}Hello {\\kf50}world!", ass)
         self.assertIn("PlayResX: 720", ass)
         self.assertIn("SecondaryColour", ass)
 
@@ -25,7 +25,7 @@ class CaptionTests(unittest.TestCase):
 
     def test_falls_back_to_segment_text_without_word_times(self):
         ass = build_ass_captions([{"start": 2, "end": 4, "text": "No word timings"}], 0, 10)
-        self.assertIn(r"{\\kf200}No word timings", ass)
+        self.assertIn(r"{\kf200}No word timings", ass)
 
     def test_ignores_segments_outside_clip(self):
         ass = build_ass_captions([{"start": 20, "end": 22, "text": "later"}], 0, 10)
@@ -33,7 +33,7 @@ class CaptionTests(unittest.TestCase):
 
     def test_sanitizes_ass_override_tokens(self):
         ass = build_ass_captions([{"start": 0, "end": 2, "text": "{\\pos(1,2)}safe"}], 0, 3)
-        self.assertNotIn(r"{\\pos", ass)
+        self.assertNotIn(r"{\pos", ass)
         self.assertIn("(pos(1,2))safe", ass)
 
 if __name__ == "__main__":
