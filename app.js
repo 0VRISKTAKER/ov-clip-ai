@@ -11,8 +11,9 @@ function clearError(){ui.error.classList.add("hidden");ui.error.textContent=""}
 function busy(v){state.busy=v;ui.create.disabled=v;ui.create.textContent=v?"Working…":"✦ Analyze video & find clips"}
 function clearSourceSelection(){
  if(state.url)URL.revokeObjectURL(state.url);
- state.url=null;state.file=null;state.duration=0;
- ui.preview.removeAttribute("src");ui.preview.load();ui.previewWrap.classList.add("hidden");
+ state.url=null;state.file=null;state.duration=0;state.clips=[];state.transcript=[];
+ ui.preview.onerror=null;ui.preview.onloadedmetadata=null;ui.preview.removeAttribute("src");ui.preview.load();ui.previewWrap.classList.add("hidden");
+ ui.results.replaceChildren();ui.empty.classList.remove("hidden");ui.count.textContent="0 clips";
  ui.name.textContent="No video selected";ui.file.value="";
 }
 $("uploadTab").onclick=()=>{ clearSourceSelection();$("videoUrl").value="";$("uploadArea").classList.remove("hidden");$("linkArea").classList.add("hidden");$("uploadTab").classList.add("active");$("linkTab").classList.remove("active")};
