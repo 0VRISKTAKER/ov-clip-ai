@@ -73,10 +73,10 @@ def build_captions(segments, clip_start, clip_end):
         for start,end,text in groups:
             start=max(clip_start,start); end=min(clip_end,max(start+0.35,end))
             if end<=start: continue
-            clean=text.replace("-->","→").replace("\\n"," ").strip()
+            clean=text.replace("-->","→").replace("\n"," ").strip()
             entries.append((start-clip_start,end-clip_start,clean))
     entries.sort(key=lambda item:item[0])
-    return "".join(f"{i}\\n{srt_time(start)} --> {srt_time(end)}\\n{text}\\n\\n" for i,(start,end,text) in enumerate(entries,1))
+    return "".join(f"{i}\n{srt_time(start)} --> {srt_time(end)}\n{text}\n\n" for i,(start,end,text) in enumerate(entries,1))
 
 def process(job):
     jid=job.jobId; store=s3(); bucket=os.environ["R2_BUCKET"]
