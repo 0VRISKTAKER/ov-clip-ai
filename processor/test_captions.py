@@ -11,7 +11,7 @@ class CaptionTests(unittest.TestCase):
                 {"start": 1.5, "end": 2.0, "word": "world!"}
             ]
         }], 1, 3)
-        self.assertIn(r"{\kf40}Hello {\\kf50}world!", ass)
+        self.assertIn(r"{\kf40}Hello {\kf50}world!", ass)
         self.assertIn("PlayResX: 720", ass)
         self.assertIn("SecondaryColour", ass)
 
@@ -32,7 +32,7 @@ class CaptionTests(unittest.TestCase):
         self.assertNotIn("Dialogue:", ass)
 
     def test_sanitizes_ass_override_tokens(self):
-        ass = build_ass_captions([{"start": 0, "end": 2, "text": "{\\pos(1,2)}safe"}], 0, 3)
+        ass = build_ass_captions([{"start": 0, "end": 2, "text": "{\pos(1,2)}safe"}], 0, 3)
         self.assertNotIn(r"{\pos", ass)
         self.assertIn("(pos(1,2))safe", ass)
 
