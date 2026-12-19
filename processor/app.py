@@ -18,6 +18,8 @@ model_lock=threading.Lock()
 class Settings(BaseModel):
     clipLength:int=Field(default=60,ge=15,le=90)
     aspectRatio:Literal["9:16","1:1","16:9"]="9:16"
+    focalX:float=Field(default=50,ge=0,le=100)
+    focalY:float=Field(default=50,ge=0,le=100)
     language:str="auto"
     momentTypes:list[str]=Field(default_factory=lambda:["best-overall"],max_length=8)
 class Job(BaseModel):
@@ -95,8 +97,12 @@ def process(job):
         for i,c in enumerate(chosen):
             update(jid,progress=50+i*9,stage=f"rendering-{i+1}")
             ratio=job.settings.aspectRatio
-            if ratio=="9:16": vf="scale=720:1280:force_original_aspect_ratio=increase,crop=720:1280"; dims=[720,1280]
-            elif ratio=="1:1": vf="scale=1080:1080:force_original_aspect_ratio=increase,crop=1080:1080"; dims=[1080,1080]
+            if ratio=="9:16":
+                fx=job.settings.focalX/100; fy=job.settings.focalY/100
+                vf=f"scale=720:1280:force_original_aspect_ratio=increase,crop=720:1280:(iw-ow)*{fx:.3f}:(ih-oh)*{fy:.3f}"; dims=[720,1280]
+            elif ratio=="1:1":
+                fx=job.settings.focalX/100; fy=job.settings.focalY/100
+                vf=f"scale=1080:1080:force_original_aspect_ratio=increase,crop=1080:1080:(iw-ow)*{fx:.3f}:(ih-oh)*{fy:.3f}"; dims=[1080,1080]
             else: vf="scale=1280:720:force_original_aspect_ratio=decrease,pad=1280:720:(ow-iw)/2:(oh-ih)/2"; dims=[1280,720]
             clip=root/f"clip-{i+1}.mp4"
             caption_file=root/f"captions-{i+1}.ass"
