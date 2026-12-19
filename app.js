@@ -79,16 +79,17 @@ async function analyze(file){
  const model=await getASR(),transcript=await model(samples,{sampling_rate:16000,chunk_length_s:30,stride_length_s:5,return_timestamps:"chunk"});
  await ff.deleteFile("audio.wav");
  const rawChunks=Array.isArray(transcript.chunks)?transcript.chunks:[];
+ const timestamp=(value)=>value===null||value===undefined||value===""?null:(Number.isFinite(Number(value))?Number(value):null);
  const chunks=rawChunks.map((chunk,index)=>{
   const text=String(chunk.text||"").trim();
   if(!text)return null;
-  const rawStart=chunk.timestamp?.[0],rawEnd=chunk.timestamp?.[1];
-  const previousEnd=index>0?Number(rawChunks[index-1]?.timestamp?.[1]):0;
-  const start=Number.isFinite(Number(rawStart))?Math.max(0,Number(rawStart)):(Number.isFinite(previousEnd)?Math.max(0,previousEnd):0);
-  const nextStart=Number(rawChunks[index+1]?.timestamp?.[0]);
-  const estimatedEnd=start+Math.max(1,text.split(/\\s+/).length/2.5);
-  const proposedEnd=Number.isFinite(Number(rawEnd))?Number(rawEnd):estimatedEnd;
-  const end=Math.min(state.duration,Math.max(start+0.25,Number.isFinite(nextStart)&&nextStart>start?Math.min(proposedEnd,nextStart):proposedEnd));
+  const rawStart=timestamp(chunk.timestamp?.[0]),rawEnd=timestamp(chunk.timestamp?.[1]);
+  const previousEnd=index>0?timestamp(rawChunks[index-1]?.timestamp?.[1]):0;
+  const start=Math.max(0,rawStart??previousEnd??0);
+  const nextStart=timestamp(rawChunks[index+1]?.timestamp?.[0]);
+  const estimatedEnd=start+Math.max(1,text.split(/\s+/).length/2.5);
+  const proposedEnd=rawEnd!==null?rawEnd:estimatedEnd;
+  const end=Math.min(state.duration,Math.max(start+0.25,nextStart!==null&&nextStart>start?Math.min(proposedEnd,nextStart):proposedEnd));
   return {start,end,text};
  }).filter(chunk=>chunk&&chunk.end>chunk.start);
  if(!chunks.length&&String(transcript.text||"").trim())chunks.push({start:0,end:Math.min(30,state.duration),text:String(transcript.text).trim()});
