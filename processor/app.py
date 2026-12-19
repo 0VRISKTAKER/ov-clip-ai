@@ -2,6 +2,7 @@ import os, json, tempfile, threading, subprocess, secrets
 from pathlib import Path
 from fastapi import FastAPI, Header, HTTPException
 from pydantic import BaseModel, Field
+from typing import Literal
 import boto3, requests
 from botocore.config import Config
 from moments import rank_moments
@@ -15,9 +16,9 @@ model_lock=threading.Lock()
 
 class Settings(BaseModel):
     clipLength:int=Field(default=60,ge=15,le=90)
-    aspectRatio:str="9:16"
+    aspectRatio:Literal["9:16","1:1","16:9"]="9:16"
     language:str="auto"
-    momentTypes:list[str]=["best-overall"]
+    momentTypes:list[str]=Field(default_factory=lambda:["best-overall"],max_length=8)
 class Job(BaseModel):
     jobId:str=Field(pattern=r"^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}$")
     objectKey:str=Field(pattern=r"^uploads/[0-9a-fA-F-]{36}$",max_length=64)
