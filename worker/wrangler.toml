@@ -10,7 +10,7 @@ IMPORT_HOSTS = ""
 [[d1_databases]]
 binding = "DB"
 database_name = "ov-clip-ai"
-database_id = "REPLACE_WITH_D1_DATABASE_ID"
+database_id = "21a7b910-88ea-4313-82a2-a682f9c301c6"
 
 [[r2_buckets]]
 binding = "MEDIA"
