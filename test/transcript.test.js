@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { normalizeTranscriptChunks } from "./transcript.js";
+import { normalizeTranscriptChunks } from "../transcript.js";
 
 test("preserves valid timestamped chunks", () => {
   const chunks = normalizeTranscriptChunks([
