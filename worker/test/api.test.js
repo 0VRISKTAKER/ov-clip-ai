@@ -24,6 +24,9 @@ test("health endpoint reports API status without exposing secrets", async () => 
   const body = await response.json();
   assert.equal(body.ok, true);
   assert.equal(body.service, "OV CLIP AI API");
+  assert.equal(body.configured, false);
+  assert.ok(body.missingBindings.includes("DB"));
+  assert.ok(body.missingConfiguration.includes("API_TOKEN"));
   assert.equal("token" in body, false);
 });
 
