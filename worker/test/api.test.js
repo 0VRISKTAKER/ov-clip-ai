@@ -30,3 +30,23 @@ test("CORS only reflects the configured app origin", async () => {
   }), env);
   assert.equal(denied.headers.get("access-control-allow-origin"), null);
 });
+
+test("processor callbacks require their own secret and persist progress", async () => {
+  const updates = [];
+  const env = {
+    PROCESSOR_CALLBACK_TOKEN: "callback-secret",
+    DB: { prepare(sql) { return { bind(...args) { return { async run() { updates.push({sql,args}); return {meta:{changes:1}}; } }; }; } }
+  };
+  const denied = await worker.fetch(new Request("https://api.example.test/internal/jobs/123e4567-e89b-12d3-a456-426614174000/complete", {
+    method:"POST", headers:{"content-type":"application/json"}, body:JSON.stringify({status:"processing",progress:30})
+  }), env);
+  assert.equal(denied.status,401);
+  const accepted = await worker.fetch(new Request("https://api.example.test/internal/jobs/123e4567-e89b-12d3-a456-426614174000/complete", {
+    method:"POST", headers:{"content-type":"application/json","authorization":"Bearer callback-secret"},
+    body:JSON.stringify({status:"processing",progress:30,stage:"transcribing"})
+  }), env);
+  assert.equal(accepted.status,200);
+  assert.equal(updates.length,1);
+  assert.equal(updates[0].args[0],"processing");
+  assert.equal(updates[0].args[1],30);
+});
