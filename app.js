@@ -115,11 +115,18 @@ function render(){
   const time=document.createElement("p");time.textContent=fmt(c.start)+" – "+fmt(c.end)+" · "+fmt(c.end-c.start);
   const transcript=document.createElement("p");transcript.className="transcript";transcript.textContent=c.text;
   const actions=document.createElement("div");actions.className="clip-actions";
+  const trim=document.createElement("div");trim.className="clip-trim";
+  const startLabel=document.createElement("label");startLabel.textContent="Start (sec)";
+  const startInput=document.createElement("input");startInput.type="number";startInput.min="0";startInput.max=String(state.duration);startInput.step="0.1";startInput.inputMode="decimal";startInput.value=c.start.toFixed(1);startLabel.append(startInput);
+  const endLabel=document.createElement("label");endLabel.textContent="End (sec)";
+  const endInput=document.createElement("input");endInput.type="number";endInput.min="0";endInput.max=String(state.duration);endInput.step="0.1";endInput.inputMode="decimal";endInput.value=c.end.toFixed(1);endLabel.append(endInput);
+  const applyTrim=()=>{const a=Number(startInput.value),b=Number(endInput.value);if(!Number.isFinite(a)||!Number.isFinite(b)||a<0||b>state.duration||b-a<3){error("Clip trim must stay inside the source and be at least 3 seconds.");startInput.value=c.start.toFixed(1);endInput.value=c.end.toFixed(1);return}c.start=a;c.end=b;time.textContent=fmt(c.start)+" – "+fmt(c.end)+" · "+fmt(c.end-c.start);clearError()};
+  startInput.onchange=applyTrim;endInput.onchange=applyTrim;trim.append(startLabel,endLabel);
   const preview=document.createElement("button");preview.className="secondary-button";preview.textContent="Preview";preview.onclick=()=>{ui.preview.currentTime=c.start;ui.preview.play().catch(()=>{});ui.preview.scrollIntoView({behavior:"smooth",block:"center"})};
   const approve=document.createElement("button");approve.className="secondary-button";approve.textContent=c.approved?"Approved ✓":"Approve";approve.onclick=()=>{c.approved=!c.approved;approve.textContent=c.approved?"Approved ✓":"Approve";approve.classList.toggle("approved",c.approved)};
   const captions=document.createElement("button");captions.className="secondary-button";captions.textContent="Download captions (.SRT)";captions.onclick=()=>downloadCaptions(c,i);
   const exp=document.createElement("button");exp.className="primary-button";exp.textContent="Export vertical MP4";exp.onclick=()=>exportClip(c,exp);
-  actions.append(preview,approve,captions,exp);card.append(h,time,transcript,actions);ui.results.append(card);
+  actions.append(preview,approve,captions,exp);card.append(h,time,transcript,trim,actions);ui.results.append(card);
  });
 }
 async function exportClip(c,button){
