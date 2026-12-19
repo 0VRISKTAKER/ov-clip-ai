@@ -87,15 +87,17 @@ def build_captions(segments, clip_start, clip_end):
     return "".join(f"{i}\n{srt_time(start)} --> {srt_time(end)}\n{text}\n\n" for i,(start,end,text) in enumerate(entries,1))
 
 def detect_scene_changes(source):
-    """Extract coarse scene-cut timestamps with FFmpeg's scene detector."""
+    """Extract coarse scene-cut timestamps from one sampled frame per second."""
     command = ["ffmpeg", "-hide_banner", "-i", str(source), "-vf",
-               "select='gt(scene,0.28)',showinfo", "-an", "-f", "null", "-"]
-    result = subprocess.run(command, capture_output=True, text=True, timeout=600)
+               "fps=1,select='gt(scene,0.28)',showinfo", "-an", "-f", "null", "-"]
+    try:
+        result = subprocess.run(command, capture_output=True, text=True, timeout=600)
+    except (subprocess.TimeoutExpired, OSError):
+        return []
     if result.returncode not in (0, 1):
         return []
     import re
-    return [float(value) for value in re.findall(r"pts_time:([0-9]+(?:\\.[0-9]+)?)", result.stderr)]
-
+    return [float(value) for value in re.findall(r"pts_time:([0-9]+(?:\.[0-9]+)?)", result.stderr)]
 
 def process(job):
     jid=job.jobId; store=s3(); bucket=os.environ["R2_BUCKET"]
