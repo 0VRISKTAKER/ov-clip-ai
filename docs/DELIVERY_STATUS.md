@@ -19,7 +19,8 @@ Updated: 2026-12-19
 | Secure end-user authentication | Not implemented; API currently uses a shared prototype token boundary |
 | CPU FFmpeg + Whisper processor | Render service is deployed and its /health endpoint returns HTTP 200; storage credentials, callback configuration and real job execution are not configured or end-to-end tested |
 | Multimodal moment analysis | Not implemented; current ranking combines transcript heuristics with coarse scene-change counts only |
-| Timeline editor and animated captions | Not implemented; processor currently burns basic grouped-word subtitles |
+| Timeline editor | Not implemented |
+| Animated word-highlight captions | Implemented in the processor using Whisper word timestamps and ASS karaoke rendering; real rendered output still needs end-to-end verification |
 | Subject tracking and smart reframing | Not implemented; processor uses center crop/pad |
 | Production publishing integrations | Not implemented |
 
