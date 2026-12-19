@@ -5,6 +5,7 @@ export function normalizeTranscriptChunks(rawChunks, fullText, duration) {
   const text=String(chunk?.text||"").trim();
   if(!text)return null;
   const rawStart=timestamp(chunk.timestamp?.[0]),rawEnd=timestamp(chunk.timestamp?.[1]);
+  if(rawStart===null&&rawEnd===null)return null;
   const previousEnd=index>0?timestamp(source[index-1]?.timestamp?.[1]):0;
   const start=Math.max(0,rawStart??previousEnd??0);
   const nextStart=timestamp(source[index+1]?.timestamp?.[0]);
