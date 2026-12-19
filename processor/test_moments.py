@@ -21,14 +21,31 @@ class RankMomentsTests(unittest.TestCase):
         self.assertEqual(len(clips), 1)
         self.assertEqual(clips[0]["end"], 12)
 
-    def test_nearby_candidates_are_deduplicated(self):
+    def test_nearby_candidates_are_deduplicated_by_overlap(self):
         segments = [
             {"start": 10, "end": 20, "text": "Wait this is a very surprising moment right here!"},
             {"start": 12, "end": 22, "text": "This is another sentence about the same surprising moment."},
             {"start": 70, "end": 80, "text": "Here is a totally different story with enough words."},
         ]
         clips = rank_moments(segments, duration=120, clip_length=30)
-        self.assertLessEqual(len(clips), 2)
+        for index, first in enumerate(clips):
+            for second in clips[index + 1:]:
+                overlap = max(0, min(first["end"], second["end"]) - max(first["start"], second["start"]))
+                shorter = min(first["end"] - first["start"], second["end"] - second["start"])
+                self.assertLess(overlap / shorter if shorter else 0, 0.55)
+
+    def test_invalid_and_out_of_range_segments_are_ignored(self):
+        segments = [
+            {"start": 90, "end": 110, "text": "This should be clipped to the source boundary and remain valid."},
+            {"start": 30, "end": 20, "text": "This has an invalid timestamp order and must disappear."},
+            {"start": "not-a-time", "end": 40, "text": "This has an invalid start timestamp and must disappear."},
+        ]
+        clips = rank_moments(segments, duration=100, clip_length=30)
+        self.assertTrue(all(0 <= c["start"] < c["end"] <= 100 for c in clips))
+
+    def test_empty_or_too_short_source_returns_no_candidates(self):
+        self.assertEqual(rank_moments([], duration=100, clip_length=30), [])
+        self.assertEqual(rank_moments([{"start": 0, "end": 4, "text": "short"}], 4, 30), [])
 
 
 if __name__ == "__main__":
