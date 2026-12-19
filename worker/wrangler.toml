@@ -1,0 +1,25 @@
+name = "ov-clip-ai-api"
+main = "src/index.js"
+compatibility_date = "2026-12-19"
+
+[vars]
+APP_ORIGINS = "https://0vrisktaker.github.io"
+IMPORT_HOSTS = ""
+
+[[d1_databases]]
+binding = "DB"
+database_name = "ov-clip-ai"
+database_id = "REPLACE_WITH_D1_DATABASE_ID"
+
+[[r2_buckets]]
+binding = "MEDIA"
+bucket_name = "ov-clip-ai-media"
+
+[[queues.producers]]
+binding = "JOBS"
+queue = "ov-clip-ai-jobs"
+
+[[queues.consumers]]
+queue = "ov-clip-ai-jobs"
+max_batch_size = 1
+max_retries = 3
