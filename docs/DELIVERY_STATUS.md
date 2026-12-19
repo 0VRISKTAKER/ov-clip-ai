@@ -9,6 +9,7 @@ Updated: 2026-12-19
 | Transcript-based clip ranking | Heuristic prototype with hook, speech-density and overlap scoring; not multimodal intelligence |
 | Coarse visual scene-change signal | Implemented in processor using FFmpeg sampled-frame scene detection; adds a bounded ranking signal, not object/face/action understanding |
 | Local FFmpeg export | Prototype; requires real-device validation |
+| Cloud clip rendering audio | FFmpeg loudness normalization is now applied before AAC encoding; end-to-end output still unverified |
 | Direct video-file URL intake | Browser path is limited by CORS; cloud direct import is allowlist-only |
 | YouTube/Twitch/Kick authenticated imports | Not implemented |
 | Cloud API and job orchestration | Worker source and D1 schema exist; Cloudflare resources and deployment are not configured |
