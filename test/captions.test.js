@@ -20,6 +20,6 @@ test("returns an empty string when no captions overlap", () => {
 });
 
 test("sanitizes multiline text and SRT arrow tokens", () => {
-  const srt = buildSrt([{ start: 0, end: 3, text: "first line\\nsecond --> line" }], 0, 5);
-  assert.equal(srt, "1\\n00:00:00,000 --> 00:00:03,000\\nfirst line second → line\\n");
+  const srt = buildSrt([{ start: 0, end: 3, text: "first line\nsecond --> line" }], 0, 5);
+  assert.equal(srt, "1\n00:00:00,000 --> 00:00:03,000\nfirst line second → line\n");
 });
