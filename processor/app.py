@@ -135,7 +135,7 @@ def process(job):
             margin=110 if ratio=="9:16" else (72 if ratio=="1:1" else 42)
             style=f"FontName=DejaVu Sans,FontSize={font_size},PrimaryColour=&H00FFFFFF,OutlineColour=&H00000000,BorderStyle=1,Outline=3,Shadow=1,Alignment=2,MarginV={margin}"
             caption_filter=f"subtitles=filename='{caption_file}':force_style='{style}'"
-            ffmpeg(["ffmpeg","-y","-ss",str(c["start"]),"-i",str(src),"-t",str(c["end"]-c["start"]),"-vf",vf+","+caption_filter,"-c:v","libx264","-preset",os.getenv("FFMPEG_PRESET","veryfast"),"-crf","23","-c:a","aac","-b:a","128k","-movflags","+faststart",str(clip)])
+            ffmpeg(["ffmpeg","-y","-ss",str(c["start"]),"-i",str(src),"-t",str(c["end"]-c["start"]),"-vf",vf+","+caption_filter,"-c:v","libx264","-preset",os.getenv("FFMPEG_PRESET","veryfast"),"-crf","23","-af","loudnorm=I=-16:TP=-1.5:LRA=11","-c:a","aac","-b:a","128k","-movflags","+faststart",str(clip)])
             key=f"outputs/{jid}/clip-{i+1}.mp4"
             store.upload_file(str(clip),bucket,key,ExtraArgs={"ContentType":"video/mp4"})
             outputs.append({**c,"objectKey":key,"width":dims[0],"height":dims[1],"duration":round(c["end"]-c["start"],2)})
