@@ -1,6 +1,6 @@
 # OV CLIP AI media processor
 
-Containerized CPU processor using FFmpeg and faster-whisper. It downloads source media from private R2 storage, transcribes it with word timestamps, ranks transcript-derived candidate moments, renders up to five MP4 clips in the selected aspect ratio, uploads outputs to R2 and calls the Worker completion endpoint.
+Containerized CPU processor using FFmpeg and faster-whisper. It downloads source media from private R2 storage, transcribes it with word timestamps, ranks transcript-derived candidate moments, renders the requested number of MP4 clips in the selected aspect ratio, uploads outputs to R2 and calls the Worker completion endpoint.
 
 ## Required environment
 
