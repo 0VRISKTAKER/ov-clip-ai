@@ -1,9 +1,13 @@
 FROM python:3.11-slim
 ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1 PIP_NO_CACHE_DIR=1
-RUN apt-get update && apt-get install -y --no-install-recommends ffmpeg && rm -rf /var/lib/apt/lists/*
+RUN apt-get update && apt-get install -y --no-install-recommends ffmpeg && rm -rf /var/lib/apt/lists/* \
+    && groupadd --system app && useradd --system --gid app --create-home app
 WORKDIR /app
 COPY requirements.txt .
-RUN pip install -r requirements.txt
-COPY app.py .
+RUN pip install --no-cache-dir -r requirements.txt
+COPY --chown=app:app app.py .
+RUN mkdir -p /home/app/.cache && chown -R app:app /home/app
+USER app
+ENV HOME=/home/app HF_HOME=/home/app/.cache/huggingface
 EXPOSE 8080
 CMD ["uvicorn","app:app","--host","0.0.0.0","--port","8080"]
