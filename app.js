@@ -56,7 +56,7 @@ async function analyze(file){
  const model=await getASR(),transcript=await model(samples,{sampling_rate:16000,chunk_length_s:30,stride_length_s:5,return_timestamps:"chunk"});
  await ff.deleteFile("audio.wav");
  const chunks=(transcript.chunks||[]).map(c=>({start:Number(c.timestamp?.[0]||0),end:Number(c.timestamp?.[1]||0),text:String(c.text||"").trim()})).filter(c=>c.text);
- if(!chunks.length&&transcript.textchunks.push({start:0,end:Math.min(30,state.duration),text:String(transcript.text).trim()});
+ if(!chunks.length&&String(transcript.text||"").trim())chunks.push({start:0,end:Math.min(30,state.duration),text:String(transcript.text).trim()});
  return chunks;
 }
 const patterns={funny:/\b(lol|laugh|funny|joke|hilarious|crazy|wild|bro|bruh)\b/i,story:/\b(then|because|when i|one time|story|happened|first time|after that|finally)\b/i,hype:/\b(oh my|no way|let's go|lets go|wow|seriously|insane|unbelievable|wait)\b/i,educational:/\b(here's how|here is how|the key|important|for example|step|tip|learn|remember)\b/i};
