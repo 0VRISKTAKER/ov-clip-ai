@@ -18,6 +18,7 @@ function clearSourceSelection(){
 }
 $("uploadTab").onclick=()=>{ clearSourceSelection();$("videoUrl").value="";$("uploadArea").classList.remove("hidden");$("linkArea").classList.add("hidden");$("uploadTab").classList.add("active");$("linkTab").classList.remove("active")};
 $("linkTab").onclick=()=>{ clearSourceSelection();$("uploadArea").classList.add("hidden");$("linkArea").classList.remove("hidden");$("linkTab").classList.add("active");$("uploadTab").classList.remove("active")};
+for(const id of ["focalX","focalY"]){$(id).addEventListener("input",()=>{$(id+"Value").textContent=$(id).value+"%"})}
 $("aspectRatio").addEventListener("change",()=>{document.querySelectorAll("#clipResults .clip-actions .primary-button").forEach(button=>{button.textContent="Export "+getExportFormat($("aspectRatio").value).label+" MP4"})});
 function waitForPreviewMetadata(timeout=30000){
  if(ui.preview.readyState>=1&&Number.isFinite(ui.preview.duration)&&ui.preview.duration>0){state.duration=ui.preview.duration;return Promise.resolve(true)}
@@ -156,7 +157,7 @@ async function exportClip(c,button){
  try{
   const ff=await getFFmpeg(),out="ov-clip-"+Math.floor(c.start)+"-"+Date.now()+".mp4";
   progress(76,"Rendering vertical MP4…","Center-cropping to 9:16. This can take time on iPhone.");
-  const {vf}=getExportFormat($("aspectRatio").value);
+  const {vf}=getExportFormat($("aspectRatio").value,Number($("focalX").value),Number($("focalY").value));
   await ff.exec(["-ss",String(c.start),"-i",state.inputName,"-t",String(c.end-c.start),"-vf",vf,"-c:v","libx264","-preset","ultrafast","-crf","27","-c:a","aac","-b:a","128k","-movflags","+faststart",out]);
   const data=await ff.readFile(out),blob=new Blob([data.buffer],{type:"video/mp4"}),url=URL.createObjectURL(blob),a=document.createElement("a");
   a.href=url;a.download=out;a.click();setTimeout(()=>URL.revokeObjectURL(url),60000);await ff.deleteFile(out);
