@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import worker from "./src/index.js";
+import worker from "../src/index.js";
 
 const env = { APP_ORIGINS: "https://0vrisktaker.github.io" };
 
