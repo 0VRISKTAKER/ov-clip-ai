@@ -195,3 +195,19 @@ test("direct imports reject redirects instead of following them", async () => {
     globalThis.fetch = originalFetch;
   }
 });
+
+test("malformed JSON object shapes return 400 instead of crashing", async () => {
+  const callback = await worker.fetch(new Request("https://api.example.test/internal/jobs/123e4567-e89b-12d3-a456-426614174000/complete", {
+    method: "POST",
+    headers: { "content-type": "application/json", authorization: "Bearer callback-secret" },
+    body: "null"
+  }), { PROCESSOR_CALLBACK_TOKEN: "callback-secret", DB: mockDb(() => ({ meta: { changes: 1 } })) });
+  assert.equal(callback.status, 400);
+
+  const imported = await worker.fetch(new Request("https://api.example.test/api/imports/direct", {
+    method: "POST",
+    headers: { "content-type": "application/json", authorization: "Bearer api-secret" },
+    body: "null"
+  }), { API_TOKEN: "api-secret" });
+  assert.equal(imported.status, 400);
+});
