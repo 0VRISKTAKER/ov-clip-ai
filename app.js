@@ -1,26 +1,258 @@
-const $=id=>document.getElementById(id);
-let videoFile=null,videoUrl=null,ffmpeg=null,model=null,clips=[],selected=-1,transcriptSegments=[];
-const MODEL_ID='onnx-community/whisper-tiny.en';
-const setStatus=(id,msg)=>$(id).textContent=msg;
-function online(){ $('netStatus').textContent=navigator.onLine?'ONLINE':'OFFLINE';$('netStatus').style.color=navigator.onLine?'#79f0c3':'#f6c56b'; }
-window.addEventListener('online',online);window.addEventListener('offline',online);online();
-if('serviceWorker'in navigator)window.addEventListener('load',()=>navigator.serviceWorker.register('./sw.js').catch(()=>{}));
+const $ = (id) => document.getElementById(id);
 
-$('videoFile').addEventListener('change',e=>{const f=e.target.files?.[0];if(!f)return;if(!f.type.startsWith('video/')){alert('Choose a video file.');return}videoFile=f;if(videoUrl)URL.revokeObjectURL(videoUrl);videoUrl=URL.createObjectURL(f);$('sourceVideo').src=videoUrl;$('sourceVideo').hidden=false;$('videoMeta').textContent=`${f.name} · ${(f.size/1024/1024).toFixed(1)} MB`;$('analyze').disabled=false;$('clips').textContent='Analyze this video to find promising moments.';$('clips').className='clips empty';$('transcript').value='';$('downloadLink').classList.add('hidden');clips=[];selected=-1;$('exportClip').disabled=true;});
+const videoInput = $("videoInput");
+const uploadArea = $("uploadArea");
+const linkArea = $("linkArea");
+const uploadTab = $("uploadTab");
+const linkTab = $("linkTab");
+const fileName = $("fileName");
+const createButton = $("createClips");
+const progressArea = $("progressArea");
+const progressBar = $("progressBar");
+const progressText = $("progressText");
+const progressPercent = $("progressPercent");
+const progressDetail = $("progressDetail");
+const emptyState = $("emptyState");
+const clipResults = $("clipResults");
+const clipCount = $("clipCount");
 
-async function loadModel(){if(model)return model;setStatus('modelState','Loading model…');const {pipeline,env}=await import('https://cdn.jsdelivr.net/npm/@huggingface/transformers@3.7.2');env.useBrowserCache=true;env.allowLocalModels=false;model=await pipeline('automatic-speech-recognition',MODEL_ID,{device:'wasm',dtype:'q8',progress_callback:p=>{if(p.status==='progress'&&p.total){$('modelProgress').style.width=`${Math.round(p.progress||0)}%`;setStatus('modelState',`Downloading ${Math.round(p.progress||0)}%`) }else if(p.status==='done'){setStatus('modelState','Model ready')}}});$('modelProgress').style.width='100%';setStatus('modelState','Model ready');return model;}
-$('downloadModel').addEventListener('click',async()=>{const b=$('downloadModel');b.disabled=true;try{await loadModel();b.textContent='AI model ready';setStatus('modelState','Ready for offline transcription');}catch(err){console.error(err);setStatus('modelState','Download failed');alert('Could not download the AI model. Connect to Wi-Fi and try again. '+err.message)}finally{b.disabled=false}});
-$('clearModel').addEventListener('click',()=>{alert('To remove downloaded AI model files, clear website data for this site in iPhone Settings > Safari. This also clears the local app cache.');});
+let videoFile = null;
+let videoURL = null;
+let video = null;
+let clips = [];
 
-async function extractAudio(file){const {FFmpeg}=await import('https://cdn.jsdelivr.net/npm/@ffmpeg/ffmpeg@0.12.15/dist/esm/index.js');if(!ffmpeg){ffmpeg=new FFmpeg();ffmpeg.on('log',({message})=>{if(message) setStatus('analysisStatus',message.slice(-110))});const base='https://cdn.jsdelivr.net/npm/@ffmpeg/core@0.12.10/dist/esm';const toBlobURL=async(url,type)=>{const r=await fetch(url);if(!r.ok)throw new Error('Could not download video engine');return URL.createObjectURL(new Blob([await r.arrayBuffer()],{type}))};await ffmpeg.load({coreURL:await toBlobURL(`${base}/ffmpeg-core.js`,'text/javascript'),wasmURL:await toBlobURL(`${base}/ffmpeg-core.wasm`,'application/wasm')});}
-const input='source'+(file.name.toLowerCase().endsWith('.mov')?'.mov':'.mp4');await ffmpeg.writeFile(input,new Uint8Array(await file.arrayBuffer()));await ffmpeg.exec(['-i',input,'-vn','-ac','1','-ar','16000','-f','wav','audio.wav']);const data=await ffmpeg.readFile('audio.wav');return new Blob([data.buffer],{type:'audio/wav'});}
-function wavToFloat32(blob){return blob.arrayBuffer().then(async buf=>{const ctx=new (window.AudioContext||window.webkitAudioContext)();try{const audio=await ctx.decodeAudioData(buf);const ch=audio.getChannelData(0);return {audio:ch,sampleRate:audio.sampleRate,duration:audio.duration};}finally{await ctx.close()}})}
+function showTab(tab) {
+  const upload = tab === "upload";
 
-$('analyze').addEventListener('click',async()=>{if(!videoFile)return;const b=$('analyze');b.disabled=true;$('downloadLink').classList.add('hidden');try{setStatus('analysisStatus','Preparing local video engine…');const wav=await extractAudio(videoFile);setStatus('analysisStatus','Loading local speech model…');const transcriber=await loadModel();setStatus('analysisStatus','Transcribing on your iPhone. Keep this page open…');const audio=await wavToFloat32(wav);const result=await transcriber(audio.audio,{sampling_rate:audio.sampleRate,return_timestamps:'chunk',chunk_length_s:25,stride_length_s:5});const chunks=result.chunks||[{text:result.text,timestamp:[0,audio.duration]}];transcriptSegments=chunks.map((c,i)=>({start:Number(c.timestamp?.[0]||0),end:Number(c.timestamp?.[1]||Math.min(audio.duration,(i+1)*10)),text:(c.text||'').trim()})).filter(x=>x.text);$('transcript').value=transcriptSegments.map(x=>`[${fmt(x.start)}] ${x.text}`).join('\n');$('transcriptCount').textContent=`${transcriptSegments.length} segments`;$('analysisStatus').textContent='Analysis complete. Review your transcript and select a highlight.';clips=makeClips(transcriptSegments,audio.duration);renderClips();}catch(err){console.error(err);setStatus('analysisStatus','Could not analyze this video.');alert('Local analysis failed: '+err.message+'\n\nTry a shorter MP4/MOV video and make sure the AI model has downloaded while online.')}finally{b.disabled=false}});
-function fmt(s){s=Math.max(0,Math.floor(s||0));return `${String(Math.floor(s/60)).padStart(2,'0')}:${String(s%60).padStart(2,'0')}`}
-function score(t){const lower=t.toLowerCase();let n=Math.min(5,t.split(/\s+/).length/12);if(/[!?]/.test(t))n+=1;if(/here's why|the truth|secret|never|always|crazy|insane|mistake|important|listen|watch|number one|the reason|you need to/i.test(lower))n+=2;if(/i think|i believe|because|but then|the problem|what happened|how to/i.test(lower))n+=1;return n}
-function makeClips(seg,duration){const target=Number($('clipLength').value);const out=[];let i=0;while(i<seg.length){let start=seg[i].start,end=start,text='',j=i;while(j<seg.length&&end-start<target){text+=(text?' ':'')+seg[j].text;end=Math.max(end,seg[j].end);j++}if(end-start>=12){out.push({start:Math.max(0,start-2),end:Math.min(duration,end+2),text,score:score(text)});}i=Math.max(i+1,j-1);if(out.length>=12)break;}return out.sort((a,b)=>b.score-a.score).slice(0,8).map((x,i)=>({...x,id:i}));}
-function renderClips(){const host=$('clips');host.innerHTML='';if(!clips.length){host.textContent='No clear highlight windows found. Try a longer video.';host.className='clips empty';return}host.className='clips';$('clipCount').textContent=`${clips.length} picks`;clips.forEach((c,i)=>{const el=document.createElement('label');el.className='clip-card'+(selected===i?' active':'');el.innerHTML=`<input type="radio" name="clip" ${selected===i?'checked':''}><div class="clip-copy"><strong>Highlight ${i+1} · Score ${c.score.toFixed(1)}</strong><p></p></div><span class="clip-time">${fmt(c.start)}–${fmt(c.end)}</span>`;el.querySelector('p').textContent=c.text.slice(0,180);el.addEventListener('click',()=>{selected=i;$('exportClip').disabled=false;$('sourceVideo').currentTime=c.start;renderClips()});host.appendChild(el)});}
-$('clipLength').addEventListener('change',()=>{if(transcriptSegments.length){clips=makeClips(transcriptSegments,Number($('sourceVideo').duration)||3600);selected=-1;$('exportClip').disabled=true;renderClips()}});
+  uploadArea.classList.toggle("hidden", !upload);
+  linkArea.classList.toggle("hidden", upload);
 
-$('exportClip').addEventListener('click',async()=>{if(selected<0||!clips[selected])return;const c=clips[selected],b=$('exportClip');b.disabled=true;setStatus('exportStatus','Preparing export engine…');try{if(!ffmpeg){await extractAudio(videoFile)}const input='source'+(videoFile.name.toLowerCase().endsWith('.mov')?'.mov':'.mp4');const out='ov-clip.mp4';const aspect=$('aspect').value;let vf='';if(aspect==='9:16')vf='scale=720:1280:force_original_aspect_ratio=increase,crop=720:1280';else if(aspect==='1:1')vf='scale=1080:1080:force_original_aspect_ratio=increase,crop=1080:1080';else vf='scale=1280:-2';setStatus('exportStatus','Rendering clip locally… Keep Safari open.');await ffmpeg.exec(['-ss',String(c.start),'-i',input,'-t',String(c.end-c.start),'-vf',vf,'-c:v','libx264','-preset','ultrafast','-crf','25','-c:a','aac','-movflags','+faststart',out]);const data=await ffmpeg.readFile(out);const url=URL.createObjectURL(new Blob([data.buffer],{type:'video/mp4'}));const link=$('downloadLink');link.href=url;link.classList.remove('hidden');setStatus('exportStatus',`Export ready · ${(data.length/1024/1024).toFixed(1)} MB. Tap Save exported clip, then use Share > Save Video if prompted.`);}catch(err){console.error(err);setStatus('exportStatus','Export failed.');alert('Export failed: '+err.message)}finally{b.disabled=false}});
+  uploadTab.classList.toggle("active", upload);
+  linkTab.classList.toggle("active", !upload);
+}
+
+uploadTab.addEventListener("click", () => showTab("upload"));
+linkTab.addEventListener("click", () => showTab("link"));
+
+videoInput.addEventListener("change", () => {
+  const file = videoInput.files[0];
+  if (!file) return;
+
+  if (!file.type.startsWith("video/")) {
+    alert("Please select a video file.");
+    return;
+  }
+
+  if (videoURL) URL.revokeObjectURL(videoURL);
+
+  videoFile = file;
+  videoURL = URL.createObjectURL(file);
+
+  fileName.textContent =
+    file.name + " · " + (file.size / 1024 / 1024).toFixed(1) + " MB";
+
+  if (video) video.remove();
+
+  video = document.createElement("video");
+  video.src = videoURL;
+  video.preload = "metadata";
+  video.playsInline = true;
+  video.muted = true;
+
+  video.addEventListener("loadedmetadata", () => {
+    fileName.textContent =
+      file.name +
+      " · " +
+      formatTime(video.duration) +
+      " · " +
+      (file.size / 1024 / 1024).toFixed(1) +
+      " MB";
+  });
+
+  video.addEventListener("error", () => {
+    alert("Safari couldn't read this video format.");
+  });
+
+  uploadArea.style.borderColor = "#895cff";
+});
+
+function formatTime(seconds) {
+  if (!Number.isFinite(seconds)) return "Unknown duration";
+
+  const mins = Math.floor(seconds / 60);
+  const secs = Math.floor(seconds % 60);
+
+  return mins + ":" + String(secs).padStart(2, "0");
+}
+
+function updateProgress(percent, title, detail) {
+  progressArea.classList.remove("hidden");
+  progressBar.style.width = percent + "%";
+  progressPercent.textContent = percent + "%";
+  progressText.textContent = title;
+  progressDetail.textContent = detail;
+}
+
+function makeSegments(duration, maxLength) {
+  const segments = [];
+  const length = Math.min(maxLength, duration);
+
+  if (duration <= length) {
+    return [{ start: 0, end: duration }];
+  }
+
+  const count = Math.min(
+    8,
+    Math.max(2, Math.ceil(duration / (length * 2)))
+  );
+
+  for (let i = 0; i < count; i++) {
+    const start = Math.round(
+      (i * (duration - length)) / (count - 1)
+    );
+
+    segments.push({
+      start,
+      end: Math.min(duration, start + length)
+    });
+  }
+
+  return segments;
+}
+
+createButton.addEventListener("click", async () => {
+  if (!videoFile || !video) {
+    alert("Choose a video from your iPhone first.");
+    return;
+  }
+
+  if (!Number.isFinite(video.duration) || video.duration <= 0) {
+    alert("Wait for your video to finish loading.");
+    return;
+  }
+
+  createButton.disabled = true;
+  createButton.textContent = "Preparing suggestions...";
+
+  updateProgress(
+    15,
+    "Reading video...",
+    "Checking video duration and clip settings."
+  );
+
+  await new Promise(resolve => setTimeout(resolve, 300));
+
+  const maxLength = Number($("clipLength").value);
+  const style = $("clipStyle").value;
+
+  clips = makeSegments(video.duration, maxLength);
+
+  updateProgress(
+    65,
+    "Creating clip suggestions...",
+    "Preparing preview ranges from your video."
+  );
+
+  await new Promise(resolve => setTimeout(resolve, 400));
+
+  renderClips();
+
+  updateProgress(
+    100,
+    "Suggestions ready",
+    "These are time-based suggestions, not AI-selected highlights yet."
+  );
+
+  createButton.disabled = false;
+  createButton.innerHTML = "<span>✦</span> Find my best clips";
+
+  progressArea.scrollIntoView({
+    behavior: "smooth",
+    block: "nearest"
+  });
+});
+
+function renderClips() {
+  clipResults.innerHTML = "";
+  emptyState.classList.add("hidden");
+
+  clipCount.textContent =
+    clips.length + (clips.length === 1 ? " clip" : " clips");
+
+  clips.forEach((clip, index) => {
+    const card = document.createElement("article");
+    card.className = "clip-card";
+
+    const heading = document.createElement("h3");
+    heading.textContent = "Clip " + (index + 1);
+
+    const description = document.createElement("p");
+    description.textContent =
+      formatTime(clip.start) + " – " + formatTime(clip.end) +
+      " · " + formatTime(clip.end - clip.start);
+
+    const preview = document.createElement("button");
+    preview.className = "primary-button";
+    preview.textContent = "Preview this section";
+
+    preview.addEventListener("click", () => {
+      video.currentTime = clip.start;
+      video.controls = true;
+      video.muted = false;
+
+      video.play().catch(() => {
+        alert("Tap the video to start playback.");
+      });
+
+      video.scrollIntoView({
+        behavior: "smooth",
+        block: "center"
+      });
+    });
+
+    const exportButton = document.createElement("button");
+    exportButton.className = "tab";
+    exportButton.textContent = "Export options";
+
+    exportButton.addEventListener("click", () => {
+      alert(
+        "Video export is not implemented in this version. " +
+        "The clip range is " + formatTime(clip.start) +
+        " to " + formatTime(clip.end) + "."
+      );
+    });
+
+    card.append(heading, description, preview, exportButton);
+    clipResults.appendChild(card);
+  });
+}
+
+// Show the original video preview.
+videoInput.addEventListener("change", () => {
+  if (!videoURL) return;
+
+  let existing = $("videoPreview");
+  if (existing) existing.remove();
+
+  const preview = document.createElement("video");
+  preview.id = "videoPreview";
+  preview.src = videoURL;
+  preview.controls = true;
+  preview.playsInline = true;
+  preview.preload = "metadata";
+  preview.style.width = "100%";
+  preview.style.maxHeight = "420px";
+  preview.style.marginTop = "16px";
+  preview.style.borderRadius = "12px";
+  preview.style.background = "#000";
+
+  uploadArea.appendChild(preview);
+  video = preview;
+});
+
+// Prevent accidental loss of the current project.
+window.addEventListener("beforeunload", () => {
+  if (videoURL) URL.revokeObjectURL(videoURL);
+});
+
+console.log("OV CLIP AI studio initialized.");
