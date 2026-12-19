@@ -125,7 +125,7 @@ function render(){
   const preview=document.createElement("button");preview.className="secondary-button";preview.textContent="Preview";preview.onclick=()=>{ui.preview.currentTime=c.start;ui.preview.play().catch(()=>{});ui.preview.scrollIntoView({behavior:"smooth",block:"center"})};
   const approve=document.createElement("button");approve.className="secondary-button";approve.textContent=c.approved?"Approved ✓":"Approve";approve.onclick=()=>{c.approved=!c.approved;approve.textContent=c.approved?"Approved ✓":"Approve";approve.classList.toggle("approved",c.approved)};
   const captions=document.createElement("button");captions.className="secondary-button";captions.textContent="Download captions (.SRT)";captions.onclick=()=>downloadCaptions(c,i);
-  const exp=document.createElement("button");exp.className="primary-button";exp.textContent="Export vertical MP4";exp.onclick=()=>exportClip(c,exp);
+  const exp=document.createElement("button");exp.className="primary-button";exp.textContent="Export "+( $("aspectRatio").value==="9:16"?"vertical":$("aspectRatio").value==="1:1"?"square":"landscape" )+" MP4";exp.onclick=()=>exportClip(c,exp);
   actions.append(preview,approve,captions,exp);card.append(h,time,transcript,trim,actions);ui.results.append(card);
  });
 }
@@ -134,7 +134,8 @@ async function exportClip(c,button){
  try{
   const ff=await getFFmpeg(),out="ov-clip-"+Math.floor(c.start)+"-"+Date.now()+".mp4";
   progress(76,"Rendering vertical MP4…","Center-cropping to 9:16. This can take time on iPhone.");
-  await ff.exec(["-ss",String(c.start),"-i",state.inputName,"-t",String(c.end-c.start),"-vf","scale=720:1280:force_original_aspect_ratio=increase,crop=720:1280","-c:v","libx264","-preset","ultrafast","-crf","27","-c:a","aac","-b:a","128k","-movflags","+faststart",out]);
+  const ratio=$("aspectRatio").value;const dimensions=ratio==="1:1"?"1080:1080":ratio==="16:9"?"1280:720":"720:1280";const vf=ratio==="16:9"?"scale=1280:720:force_original_aspect_ratio=decrease,pad=1280:720:(ow-iw)/2:(oh-ih)/2":"scale="+dimensions+":force_original_aspect_ratio=increase,crop="+dimensions;
+  await ff.exec(["-ss",String(c.start),"-i",state.inputName,"-t",String(c.end-c.start),"-vf",vf,"-c:v","libx264","-preset","ultrafast","-crf","27","-c:a","aac","-b:a","128k","-movflags","+faststart",out]);
   const data=await ff.readFile(out),blob=new Blob([data.buffer],{type:"video/mp4"}),url=URL.createObjectURL(blob),a=document.createElement("a");
   a.href=url;a.download=out;a.click();setTimeout(()=>URL.revokeObjectURL(url),60000);await ff.deleteFile(out);
   progress(100,"Export ready","MP4 download started. On iPhone, open the download and use Share → Save Video.");
