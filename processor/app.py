@@ -7,6 +7,7 @@ from botocore.config import Config
 
 app=FastAPI(title="OV CLIP AI Processor",version="0.1.0")
 jobs={}
+active_jobs=set()
 lock=threading.Lock()
 model=None
 model_lock=threading.Lock()
@@ -32,8 +33,8 @@ def update(jid,**kw):
 def s3():
     return boto3.client("s3",endpoint_url=os.environ["R2_ENDPOINT"],aws_access_key_id=os.environ["R2_ACCESS_KEY_ID"],aws_secret_access_key=os.environ["R2_SECRET_ACCESS_KEY"],region_name="auto",config=Config(signature_version="s3v4"))
 def callback(jid,payload):
-    url=os.getenv("CALLBACK_URL","").rstrip("/")
-    token=os.getenv("CALLBACK_TOKEN","")
+    url=os.getenv("PROCESSOR_CALLBACK_URL","").rstrip("/")
+    token=os.getenv("PROCESSOR_CALLBACK_TOKEN","")
     if url and token:
         requests.post(f"{url}/internal/jobs/{jid}/complete",json=payload,headers={"Authorization":"Bearer "+token},timeout=20).raise_for_status()
 def ffmpeg(args):
@@ -97,7 +98,9 @@ def process(job):
         callback(jid,{"status":"complete","progress":100,"stage":"complete","result":result})
 
 @app.get("/health")
-def health(): return {"ok":True,"service":"ov-clip-ai-media-processor"}
+def health():
+    configured = all(os.getenv(k) for k in ("PROCESSOR_TOKEN","PROCESSOR_CALLBACK_URL","PROCESSOR_CALLBACK_TOKEN","R2_ENDPOINT","R2_ACCESS_KEY_ID","R2_SECRET_ACCESS_KEY","R2_BUCKET"))
+    return {"ok":True,"service":"ov-clip-ai-media-processor","configured":configured,"activeJobs":len(active_jobs)}
 @app.post("/jobs",status_code=202)
 def submit(job:Job,authorization:str|None=Header(default=None)):
     auth(authorization)
