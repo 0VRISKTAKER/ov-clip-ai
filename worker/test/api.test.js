@@ -50,3 +50,23 @@ test("processor callbacks require their own secret and persist progress", async 
   assert.equal(updates[0].args[0],"processing");
   assert.equal(updates[0].args[1],30);
 });
+test("queue submission cannot overwrite a fast terminal processor callback", async () => {
+  const updates = [];
+  const originalFetch = globalThis.fetch;
+  globalThis.fetch = async () => new Response(JSON.stringify({ jobId: "123e4567-e89b-12d3-a456-426614174000", status: "queued" }), {
+    status: 202, headers: { "content-type": "application/json" }
+  });
+  try {
+    const env = {
+      PROCESSOR_URL: "https://processor.example.test",
+      PROCESSOR_TOKEN: "processor-secret",
+      DB: { prepare(sql) { return { bind(...args) { return { run: async () => { updates.push({ sql, args }); return { meta: { changes: 1 } }; } }; } }; }
+    };
+    const message = { body: { jobId: "123e4567-e89b-12d3-a456-426614174000", objectKey: "uploads/test", settings: {} }, ack() {}, retry() {} };
+    await worker.queue({ messages: [message] }, env);
+    assert.equal(updates.length, 1);
+    assert.match(updates[0].sql, /CASE WHEN status IN \('queued','retrying'\) THEN 'processing' ELSE status END/);
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
