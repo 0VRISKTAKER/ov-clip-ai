@@ -1,7 +1,7 @@
 import { normalizeTranscriptChunks } from "./transcript.js";
 const $ = id => document.getElementById(id);
 const ui = {file:$("videoInput"),name:$("fileName"),preview:$("videoPreview"),previewWrap:$("videoPreviewWrap"),create:$("createClips"),progress:$("progressArea"),bar:$("progressBar"),pct:$("progressPercent"),title:$("progressText"),detail:$("progressDetail"),error:$("errorBox"),status:$("engineStatusText"),results:$("clipResults"),empty:$("emptyState"),count:$("clipCount")};
-const state={file:null,url:null,duration:0,ffmpeg:null,asr:null,clips:[],busy:false,inputName:"source.mp4"};
+const state={file:null,url:null,duration:0,ffmpeg:null,asr:null,clips:[],transcript:[],busy:false,inputName:"source.mp4"};
 const fmt=n=>{n=Math.max(0,Math.floor(n||0));return Math.floor(n/60)+":"+String(n%60).padStart(2,"0")};
 function progress(p,t,d){ui.progress.classList.remove("hidden");ui.bar.style.width=p+"%";ui.pct.textContent=Math.round(p)+"%";ui.title.textContent=t;ui.detail.textContent=d}
 function error(s){ui.error.textContent=s;ui.error.classList.remove("hidden")}
@@ -101,6 +101,13 @@ function rank(chunks,maxLen,style,wanted){
  for(const c of candidates){if(chosen.every(x=>Math.abs(x.start-c.start)>Math.min(18,maxLen*.45)))chosen.push(c);if(chosen.length>=wanted)break}
  return chosen.sort((a,b)=>a.start-b.start);
 }
+function srtTime(seconds){const ms=Math.max(0,Math.round(seconds*1000)),h=Math.floor(ms/3600000),m=Math.floor(ms%3600000/60000),s=Math.floor(ms%60000/1000),r=ms%1000;return String(h).padStart(2,"0")+":"+String(m).padStart(2,"0")+":"+String(s).padStart(2,"0")+","+String(r).padStart(3,"0")}
+function downloadCaptions(clip,index){
+ const entries=state.transcript.filter(x=>x.end>clip.start&&x.start<clip.end).map(x=>({start:Math.max(0,x.start-clip.start),end:Math.min(clip.end,x.end)-clip.start,text:String(x.text||"").trim()})).filter(x=>x.text&&x.end>x.start);
+ if(!entries.length){error("No timed captions are available for this clip.");return}
+ const content=entries.map((x,i)=>(i+1)+"\n"+srtTime(x.start)+" --> "+srtTime(x.end)+"\n"+x.text).join("\n\n")+"\n";
+ const url=URL.createObjectURL(new Blob([content],{type:"application/x-subrip;charset=utf-8"})),a=document.createElement("a");a.href=url;a.download="ov-clip-"+(index+1)+"-captions.srt";a.click();setTimeout(()=>URL.revokeObjectURL(url),60000);
+}
 function render(){
  ui.results.replaceChildren();ui.empty.classList.toggle("hidden",!!state.clips.length);ui.count.textContent=state.clips.length+" clips";
  state.clips.forEach((c,i)=>{
@@ -111,8 +118,9 @@ function render(){
   const actions=document.createElement("div");actions.className="clip-actions";
   const preview=document.createElement("button");preview.className="secondary-button";preview.textContent="Preview";preview.onclick=()=>{ui.preview.currentTime=c.start;ui.preview.play().catch(()=>{});ui.preview.scrollIntoView({behavior:"smooth",block:"center"})};
   const approve=document.createElement("button");approve.className="secondary-button";approve.textContent=c.approved?"Approved ✓":"Approve";approve.onclick=()=>{c.approved=!c.approved;approve.textContent=c.approved?"Approved ✓":"Approve";approve.classList.toggle("approved",c.approved)};
+  const captions=document.createElement("button");captions.className="secondary-button";captions.textContent="Download captions (.SRT)";captions.onclick=()=>downloadCaptions(c,i);
   const exp=document.createElement("button");exp.className="primary-button";exp.textContent="Export vertical MP4";exp.onclick=()=>exportClip(c,exp);
-  actions.append(preview,approve,exp);card.append(h,time,transcript,actions);ui.results.append(card);
+  actions.append(preview,approve,captions,exp);card.append(h,time,transcript,actions);ui.results.append(card);
  });
 }
 async function exportClip(c,button){
@@ -139,7 +147,7 @@ ui.create.addEventListener("click",async()=>{
  busy(true);state.clips=[];render();
  try{
   progress(2,"Starting local AI…","First use downloads the runtime and speech model.");
-  const chunks=await analyze(state.file);if(!chunks.length)throw Error("No timestamped speech was detected. Clear spoken audio is needed for this version.");
+  const chunks=await analyze(state.file);state.transcript=chunks;if(!chunks.length)throw Error("No timestamped speech was detected. Clear spoken audio is needed for this version.");
   progress(86,"Finding promising moments…","Ranking transcript sections for hooks, context and complete thoughts.");
   state.clips=rank(chunks,Number($("clipLength").value),$("clipStyle").value,Number($("clipCountSetting").value));
   if(!state.clips.length)throw Error("Speech was found, but not enough usable timestamped sections. Try a longer video.");
