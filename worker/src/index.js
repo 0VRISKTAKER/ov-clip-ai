@@ -60,9 +60,8 @@ async function handle(request, env) {
     return json({ ok: true }, 200, headers);
   }
   if (!authorized(request, env)) return json({ error: "Unauthorized. Configure your private API token." }, 401, headers);
-  if (!env.DB || !env.MEDIA || !env.JOBS) return json({ error: "Backend is not fully configured. D1, R2 and Queue bindings are required." }, 503, headers);
-
   if (url.pathname === "/api/uploads" && request.method === "POST") {
+    if (!env.MEDIA) return json({ error: "Media storage is not configured." }, 503, headers);
     const type = request.headers.get("Content-Type") || "";
     const length = Number(request.headers.get("Content-Length") || 0);
     if (!type.toLowerCase().startsWith("video/")) return json({ error: "Upload must be a video file." }, 415, headers);
@@ -78,6 +77,7 @@ async function handle(request, env) {
     try { body = await request.json(); } catch { return json({ error: "Expected JSON body." }, 400, headers); }
     let source;
     try { source = allowedImportUrl(body.url, env); } catch (e) { return json({ error: e.message }, 422, headers); }
+    if (!env.MEDIA) return json({ error: "Media storage is not configured." }, 503, headers);
     let response;
     try { response = await fetch(source.href, { redirect: "manual", headers: { "User-Agent": "OV-CLIP-AI/0.1 media importer" } }); }
     catch { return json({ error: "The source could not be reached." }, 502, headers); }
@@ -93,6 +93,7 @@ async function handle(request, env) {
   }
 
   if (url.pathname === "/api/jobs" && request.method === "POST") {
+    if (!env.DB || !env.MEDIA || !env.JOBS) return json({ error: "Job processing is not fully configured. D1, R2 and Queue bindings are required." }, 503, headers);
     let body;
     try { body = await request.json(); } catch { return json({ error: "Expected JSON body." }, 400, headers); }
     const objectKey = String(body.objectKey || "");
@@ -113,6 +114,7 @@ async function handle(request, env) {
 
   const match = url.pathname.match(/^\/api\/jobs\/([0-9a-f-]{36})$/i);
   if (match && request.method === "GET") {
+    if (!env.DB) return json({ error: "Database is not configured." }, 503, headers);
     const jobId = match[1];
     const row = await env.DB.prepare("SELECT id, status, progress, stage, result_json, error, created_at, updated_at FROM jobs WHERE id = ?").bind(jobId).first();
     if (!row) return json({ error: "Job not found." }, 404, headers);
@@ -120,6 +122,7 @@ async function handle(request, env) {
   }
   const clipMatch = url.pathname.match(/^\/api\/jobs\/([0-9a-f-]{36})\/clips\/(\d+)$/i);
   if (clipMatch && request.method === "GET") {
+    if (!env.DB || !env.MEDIA) return json({ error: "Clip storage is not configured." }, 503, headers);
     const row = await env.DB.prepare("SELECT result_json, status FROM jobs WHERE id = ?").bind(clipMatch[1]).first();
     if (!row || row.status !== "complete" || !row.result_json) return json({ error: "Clip is not ready." }, 404, headers);
     const result = JSON.parse(row.result_json);
