@@ -6,7 +6,7 @@ Updated: 2026-12-19
 |---|---|
 | iPhone PWA shell | Existing prototype; live GitHub Pages site is unchanged |
 | Local speech transcription | Prototype on the PWA path; requires real-device validation |
-| Transcript-based clip ranking | Heuristic prototype with hook, speech-density and overlap scoring; not multimodal intelligence |
+| Transcript-based clip ranking | Heuristic prototype with hook, speech-density, overlap and requested-style scoring; not multimodal intelligence |
 | Coarse visual scene-change signal | Implemented in processor using FFmpeg sampled-frame scene detection; adds a bounded ranking signal, not object/face/action understanding |
 | Local FFmpeg export | Prototype; requires real-device validation |
 | Local timestamped caption sidecars | PWA can export clip-aligned SRT files from the Whisper transcript; separate from burned-in processor captions |
