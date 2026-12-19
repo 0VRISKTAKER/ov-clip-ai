@@ -1,10 +1,11 @@
-name: Validate PWA
+name: Validate PWA and API
 on:
   pull_request:
   push:
     branches:
       - main
       - repair/ov-clip-ai-engine
+      - platform/ov-clip-ai-foundation
 jobs:
   syntax:
     runs-on: ubuntu-latest
@@ -17,6 +18,11 @@ jobs:
         run: |
           node --check app.js
           node --check sw.js
+          node --check worker/src/index.js
+      - name: Test API security and health behavior
+        run: |
+          cd worker
+          npm test
       - name: Verify required app elements
         run: |
-          node --input-type=module -e "import fs from 'node:fs'; const html=fs.readFileSync('index.html','utf8'); const ids=['videoInput','videoPreview','createClips','progressArea','clipResults','clipCount','errorBox','engineStatusText','clipLength','clipStyle','clipCountSetting']; const missing=ids.filter(id=>!html.includes('id=\"'+id+'\"')); if(missing.length){console.error('Missing IDs:',missing.join(', '));process.exit(1)}"
+          node --input-type=module -e "import fs from 'node:fs'; const html=fs.readFileSync('index.html','utf8'); const ids=['videoInput','videoPreview','createClips','progressArea','clipResults','clipCount','errorBox','engineStatusText','clipLength','clipStyle','clipCountSetting']; const missing=ids.filter(id=>!html.includes('id="'+id+'"')); if(missing.length){console.error('Missing IDs:',missing.join(', '));process.exit(1)}"
