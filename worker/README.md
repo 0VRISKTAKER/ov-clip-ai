@@ -8,7 +8,7 @@ This is an orchestration API scaffold, not a deployed video processor. GitHub Pa
 - D1 database created from `schema.sql`
 - R2 bucket named `ov-clip-ai-media`
 - Queue named `ov-clip-ai-jobs`
-- Private Worker secrets: `API_TOKEN`; and, after a processor is deployed, `PROCESSOR_URL` and `PROCESSOR_TOKEN`
+- Private Worker secrets: `API_TOKEN`, `PROCESSOR_URL`, `PROCESSOR_TOKEN` and `PROCESSOR_CALLBACK_TOKEN`
 - Optional `IMPORT_HOSTS`: comma-separated exact HTTPS hostnames that are explicitly permitted for direct media-file imports
 
 ## Setup
@@ -26,7 +26,7 @@ Do not put API tokens in committed files or public GitHub Pages source. The curr
 
 - Direct imports are limited to exact hostnames in `IMPORT_HOSTS`, HTTPS, non-redirecting responses, declared video content types and 100 MB.
 - YouTube, Twitch and Kick watch-page URLs are not treated as direct media files. Their authenticated/platform-compliant ingestion adapters are not implemented here. Never bypass DRM, access controls, private VOD permissions, or platform restrictions.
-- The Queue consumer submits jobs to an external processor. It does not itself run FFmpeg or a large multimodal model. A separately deployed container/GPU worker is required for scalable rendering and visual understanding.
+- The Queue consumer submits jobs to `processor/`, a separately deployed CPU container using FFmpeg and faster-whisper. It transcribes, ranks transcript-derived candidates and renders MP4s. It is not a multimodal visual model and does not perform subject tracking.
 - The current worker intentionally reports jobs as blocked if no processor is configured. It does not pretend to have generated clips.
 
 ## Security
