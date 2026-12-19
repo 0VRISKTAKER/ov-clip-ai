@@ -86,6 +86,17 @@ def build_captions(segments, clip_start, clip_end):
     entries.sort(key=lambda item:item[0])
     return "".join(f"{i}\n{srt_time(start)} --> {srt_time(end)}\n{text}\n\n" for i,(start,end,text) in enumerate(entries,1))
 
+def detect_scene_changes(source):
+    """Extract coarse scene-cut timestamps with FFmpeg's scene detector."""
+    command = ["ffmpeg", "-hide_banner", "-i", str(source), "-vf",
+               "select='gt(scene,0.28)',showinfo", "-an", "-f", "null", "-"]
+    result = subprocess.run(command, capture_output=True, text=True, timeout=600)
+    if result.returncode not in (0, 1):
+        return []
+    import re
+    return [float(value) for value in re.findall(r"pts_time:([0-9]+(?:\\.[0-9]+)?)", result.stderr)]
+
+
 def process(job):
     jid=job.jobId; store=s3(); bucket=os.environ["R2_BUCKET"]
     update(jid,status="processing",progress=2,stage="downloading")
@@ -102,8 +113,10 @@ def process(job):
         transcript=[]
         for s in segments:
             transcript.append({"start":round(s.start,2),"end":round(s.end,2),"text":s.text.strip(),"words":[{"start":round(w.start,2),"end":round(w.end,2),"word":w.word} for w in (s.words or [])]})
-        update(jid,progress=45,stage="finding-moments")
-        chosen=rank_moments(transcript,duration,job.settings.clipLength,limit=5)
+        update(jid,progress=43,stage="analyzing-scenes")
+        scene_times=detect_scene_changes(src)
+        update(jid,progress=48,stage="finding-moments")
+        chosen=rank_moments(transcript,duration,job.settings.clipLength,limit=5,scene_times=scene_times)
         if not chosen:
             chosen=[{"start":0,"end":min(duration,job.settings.clipLength),"score":20,"title":"Opening segment","reason":"No usable speech detected; review manually.","transcript":""}]
         outputs=[]
@@ -126,7 +139,7 @@ def process(job):
             outputs.append({**c,"objectKey":key,"width":dims[0],"height":dims[1],"duration":round(c["end"]-c["start"],2)})
         transcript_key=f"outputs/{jid}/transcript.json"
         store.put_object(Bucket=bucket,Key=transcript_key,Body=json.dumps({"language":info.language,"segments":transcript}).encode(),ContentType="application/json")
-        result={"clips":outputs,"transcriptObjectKey":transcript_key,"sourceDuration":duration,"detectedLanguage":info.language,"engine":"faster-whisper+ffmpeg","analysisType":"transcript-heuristic","captionStyle":"burned-in-word-groups"}
+        result={"clips":outputs,"transcriptObjectKey":transcript_key,"sourceDuration":duration,"detectedLanguage":info.language,"engine":"faster-whisper+ffmpeg","analysisType":"transcript-plus-scene-change-heuristic","visualSceneChanges":len(scene_times),"captionStyle":"burned-in-word-groups"}
         update(jid,status="complete",progress=100,stage="complete",result=result)
         callback(jid,{"status":"complete","progress":100,"stage":"complete","result":result})
 
