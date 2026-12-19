@@ -135,3 +135,20 @@ test("late processor callbacks cannot overwrite terminal job states", async () =
   assert.equal(response.status, 404);
   assert.ok(updateSql.includes("status NOT IN ('complete','failed','cancelled','blocked')"));
 });
+
+
+test("job creation rejects arbitrary R2 object keys", async () => {
+  const env = {
+    API_TOKEN: "api-secret",
+    DB: mockDb(() => ({ meta: { changes: 1 } })),
+    MEDIA: { head: async () => ({ size: 100 }) },
+    JOBS: { send: async () => {} }
+  };
+  const response = await worker.fetch(new Request("https://api.example.test/api/jobs", {
+    method: "POST",
+    headers: { "content-type": "application/json", authorization: "Bearer api-secret" },
+    body: JSON.stringify({ objectKey: "uploads/not-a-uuid", settings: {} })
+  }), env);
+  assert.equal(response.status, 422);
+  assert.match((await response.json()).error, /object ID/);
+});
