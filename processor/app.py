@@ -88,7 +88,7 @@ def process(job):
         update(jid,progress=43,stage="analyzing-scenes")
         scene_times=detect_scene_changes(src)
         update(jid,progress=48,stage="finding-moments")
-        chosen=rank_moments(transcript,duration,job.settings.clipLength,limit=5,scene_times=scene_times)
+        chosen=rank_moments(transcript,duration,job.settings.clipLength,limit=5,scene_times=scene_times,moment_types=job.settings.momentTypes)
         if not chosen:
             chosen=[{"start":0,"end":min(duration,job.settings.clipLength),"score":20,"title":"Opening segment","reason":"No usable speech detected; review manually.","transcript":""}]
         outputs=[]
