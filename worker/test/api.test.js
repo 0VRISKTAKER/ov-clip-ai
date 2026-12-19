@@ -152,3 +152,46 @@ test("job creation rejects arbitrary R2 object keys", async () => {
   assert.equal(response.status, 422);
   assert.match((await response.json()).error, /object ID/);
 });
+
+test("direct imports reject hosts outside the explicit allowlist", async () => {
+  const originalFetch = globalThis.fetch;
+  let called = false;
+  globalThis.fetch = async () => { called = true; return new Response("no"); };
+  try {
+    const env = { ...appEnv, API_TOKEN: "api-secret", IMPORT_HOSTS: "media.example" };
+    const response = await worker.fetch(new Request("https://api.example.test/api/imports/direct", {
+      method: "POST",
+      headers: { "content-type": "application/json", authorization: "Bearer api-secret" },
+      body: JSON.stringify({ url: "https://attacker.example/video.mp4" })
+    }), env);
+    assert.equal(response.status, 422);
+    assert.equal(called, false);
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
+test("direct imports reject redirects instead of following them", async () => {
+  const originalFetch = globalThis.fetch;
+  globalThis.fetch = async () => new Response(null, {
+    status: 302,
+    headers: { Location: "https://other.example/video.mp4" }
+  });
+  try {
+    const env = {
+      ...appEnv,
+      API_TOKEN: "api-secret",
+      IMPORT_HOSTS: "media.example",
+      MEDIA: { put: async () => { throw new Error("redirect must not be stored"); } }
+    };
+    const response = await worker.fetch(new Request("https://api.example.test/api/imports/direct", {
+      method: "POST",
+      headers: { "content-type": "application/json", authorization: "Bearer api-secret" },
+      body: JSON.stringify({ url: "https://media.example/video.mp4" })
+    }), env);
+    assert.equal(response.status, 422);
+    assert.match((await response.json()).error, /Redirects are not accepted/);
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
