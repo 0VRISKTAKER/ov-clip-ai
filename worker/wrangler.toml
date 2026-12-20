@@ -20,10 +20,27 @@ bucket_name = "ov-clip-ai-media"
 [[queues.producers]]
 binding = "JOBS"
 queue = "ov-clip-ai-jobs"
-max_batch_size = 1
-max_retries = 3
 
 [[queues.consumers]]
 queue = "ov-clip-ai-jobs"
 max_batch_size = 1
 max_retries = 3
+
+# Preview bindings are required by the configured wrangler preview build.
+# They currently reuse the existing resources; avoid test writes in preview.
+[previews.vars]
+APP_ORIGINS = "https://0vrisktaker.github.io,https://ov-clip-ai.oovarious.workers.dev"
+IMPORT_HOSTS = "cdn.discordapp.com,files.catbox.moe,dl.dropboxusercontent.com,storage.googleapis.com,media.githubusercontent.com,*.cloudfront.net,*.r2.dev"
+PROCESSOR_URL = "https://ov-clip-ai-processor.onrender.com"
+
+[[previews.d1_databases]]
+binding = "DB"
+database_id = "21a7b910-88ea-4313-82a2-a682f9c301c6"
+
+[[previews.r2_buckets]]
+binding = "MEDIA"
+bucket_name = "ov-clip-ai-media"
+
+[[previews.queues.producers]]
+binding = "JOBS"
+queue = "ov-clip-ai-jobs"
