@@ -331,7 +331,7 @@ async function handle(request, env) {
     try { body = await request.json(); } catch { return json({ error: "Expected trim settings." }, 400, headers); }
     if (!body || typeof body !== "object" || Array.isArray(body)) return json({ error: "Expected trim settings." }, 400, headers);
     const start = Number(body.start), end = Number(body.end), duration = Number(result.sourceDuration);
-    if (!Number.isFinite(start) || !Number.isFinite(end) || start < 0 || end > duration || end - start < 3) return json({ error: "Trim must stay inside the source and be at least 3 seconds." }, 422, headers);
+    if (!Number.isFinite(start) || !Number.isFinite(end) || !Number.isFinite(duration) || duration <= 0 || start < 0 || end > duration || end - start < 3) return json({ error: "Trim must stay inside the source and be at least 3 seconds." }, 422, headers);
     const processor = await fetch(env.PROCESSOR_URL.replace(/\/$/, "") + "/jobs/" + jobId + "/clips/" + clipIndex + "/render", {
       method: "POST",
       headers: { "content-type": "application/json", "authorization": "Bearer " + env.PROCESSOR_TOKEN },
@@ -345,7 +345,7 @@ async function handle(request, env) {
     if (!rendered.objectKey || !rendered.objectKey.startsWith("outputs/" + jobId + "/")) return json({ error: "Processor returned an invalid render location." }, 502, headers);
     const object = await env.MEDIA.get(rendered.objectKey);
     if (!object) return json({ error: "Rendered clip is missing from storage." }, 502, headers);
-    return new Response(object.body, { status: 200, headers: { ...headers, "Content-Type": "video/mp4", "Content-Length": String(object.size), "Content-Disposition": "attachment; filename=\\"ov-clip-" + (clipIndex + 1) + "-edited.mp4\\"", "Cache-Control": "private, no-store" } });
+    return new Response(object.body, { status: 200, headers: { ...headers, "Content-Type": "video/mp4", "Content-Length": String(object.size), "Content-Disposition": `attachment; filename="ov-clip-${clipIndex + 1}-edited.mp4"`, "Cache-Control": "private, no-store" } });
   }
   const clipMatch = url.pathname.match(/^\/api\/jobs\/([0-9a-f-]{36})\/clips\/(\d+)$/i);
   if (clipMatch && request.method === "GET") {
