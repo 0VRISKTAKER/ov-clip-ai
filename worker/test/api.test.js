@@ -30,6 +30,28 @@ test("health endpoint reports API status without exposing secrets", async () => 
   assert.equal("token" in body, false);
 });
 
+test("deep health check verifies processor reachability without exposing secrets", async () => {
+  const originalFetch = globalThis.fetch;
+  globalThis.fetch = async (url, init) => {
+    assert.equal(String(url), "https://processor.example.test/health");
+    assert.ok(init.signal);
+    return new Response(JSON.stringify({ configured: true, missingConfiguration: [] }), {
+      status: 200, headers: { "content-type": "application/json" }
+    });
+  };
+  try {
+    const response = await worker.fetch(new Request("https://api.example.test/api/health?deep=1"), {
+      ...appEnv, PROCESSOR_URL: "https://processor.example.test/", PROCESSOR_TOKEN: "private-token"
+    });
+    const body = await response.json();
+    assert.equal(response.status, 200);
+    assert.deepEqual(body.processor, { reachable: true, httpStatus: 200, configured: true, missingConfiguration: [] });
+    assert.equal(JSON.stringify(body).includes("private-token"), false);
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
 test("private endpoints reject missing credentials", async () => {
   const response = await worker.fetch(new Request("https://api.example.test/api/jobs", {
     method: "POST",
