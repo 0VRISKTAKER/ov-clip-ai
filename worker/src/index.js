@@ -299,7 +299,9 @@ async function handle(request, env) {
       focalX: Number.isFinite(Number(body.settings?.focalX)) ? Math.max(0, Math.min(100, Number(body.settings.focalX))) : 50,
       focalY: Number.isFinite(Number(body.settings?.focalY)) ? Math.max(0, Math.min(100, Number(body.settings.focalY))) : 50,
       language: String(body.settings?.language || "auto").slice(0, 12),
-      momentTypes: Array.isArray(body.settings?.momentTypes) ? body.settings.momentTypes.slice(0, 8).map(x => String(x).slice(0, 24)) : ["best-overall"]
+      momentTypes: Array.isArray(body.settings?.momentTypes) ? body.settings.momentTypes.slice(0, 8).map(x => String(x).slice(0, 24)) : ["best-overall"],
+      captionStyle: ["bold", "classic", "minimal"].includes(body.settings?.captionStyle) ? body.settings.captionStyle : "bold",
+      captionPosition: ["bottom", "center", "top"].includes(body.settings?.captionPosition) ? body.settings.captionPosition : "bottom"
     };
     await env.DB.prepare("INSERT INTO jobs (id, object_key, status, settings_json, created_at, updated_at) VALUES (?, ?, 'queued', ?, datetime('now'), datetime('now'))").bind(jobId, objectKey, JSON.stringify(settings)).run();
     if (!auth.admin) await env.DB.prepare("INSERT INTO job_sessions (job_id, session_hash, created_at) VALUES (?, ?, datetime('now'))").bind(jobId, auth.sessionHash).run();
