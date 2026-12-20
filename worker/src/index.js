@@ -1,4 +1,6 @@
 const MAX_UPLOAD_BYTES = 150 * 1024 * 1024 * 1024;
+const MAX_DAILY_GUEST_UPLOAD_BYTES = 300 * 1024 * 1024 * 1024;
+const MAX_DAILY_GUEST_UPLOADS = 5;
 const MAX_SINGLE_UPLOAD_BYTES = 100 * 1024 * 1024;
 const MAX_MULTIPART_PARTS = 10000;
 const ID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
@@ -53,6 +55,12 @@ async function ownsJob(env, auth, jobId) {
   if (!auth.sessionHash) return false;
   const row = await env.DB.prepare("SELECT job_id FROM job_sessions WHERE job_id = ? AND session_hash = ?").bind(jobId, auth.sessionHash).first();
   return !!row;
+}
+async function withinUploadQuota(env, auth, incomingBytes) {
+  if (auth.admin) return true;
+  const usage = await env.DB.prepare("SELECT COUNT(*) AS count, COALESCE(SUM(size), 0) AS bytes FROM upload_sessions WHERE session_hash = ? AND created_at > datetime('now', '-1 day')").bind(auth.sessionHash).first();
+  return Number(usage?.count || 0) < MAX_DAILY_GUEST_UPLOADS &&
+    Number(usage?.bytes || 0) + Number(incomingBytes || 0) <= MAX_DAILY_GUEST_UPLOAD_BYTES;
 }
 function id() { return crypto.randomUUID(); }
 function safeId(value) { return ID_RE.test(value || ""); }
@@ -131,6 +139,7 @@ async function handle(request, env) {
     const length = Number(request.headers.get("Content-Length") || 0);
     if (!type.toLowerCase().startsWith("video/")) return json({ error: "Upload must be a video file." }, 415, headers);
     if (!length || length > MAX_SINGLE_UPLOAD_BYTES) return json({ error: "Use multipart upload for videos over 100 MB." }, 413, headers);
+    if (!await withinUploadQuota(env, auth, length)) return json({ error: "Guest upload limit reached: up to 5 uploads and 300 GiB per 24 hours." }, 429, headers);
     const objectId = id();
     const objectKey = `uploads/${objectId}`;
     await env.MEDIA.put(objectKey, request.body, { httpMetadata: { contentType: type } });
@@ -146,6 +155,7 @@ async function handle(request, env) {
     const size = Number(body.size), type = String(body.contentType || "");
     if (!type.toLowerCase().startsWith("video/")) return json({ error: "Upload must be a video file." }, 415, headers);
     if (!Number.isSafeInteger(size) || size <= 0 || size > MAX_UPLOAD_BYTES) return json({ error: "Video exceeds the 150 GiB upload limit." }, 413, headers);
+    if (!await withinUploadQuota(env, auth, size)) return json({ error: "Guest upload limit reached: up to 5 uploads and 300 GiB per 24 hours." }, 429, headers);
     const objectId = id(), objectKey = `uploads/${objectId}`;
     const upload = await env.MEDIA.createMultipartUpload(objectKey, { httpMetadata: { contentType: type } });
     if (!auth.admin) await env.DB.prepare("INSERT INTO upload_sessions (object_id, session_hash, upload_id, size, completed, created_at) VALUES (?, ?, ?, ?, 0, datetime('now'))").bind(objectId, auth.sessionHash, upload.uploadId, size).run();
@@ -230,6 +240,7 @@ async function handle(request, env) {
         parts.push({ partNumber: part.partNumber, etag: part.etag });
       }
       if (!parts.length || (declaredSize && total !== declaredSize)) throw new Error("The source stream was empty or incomplete.");
+      if (!await withinUploadQuota(env, auth, total)) throw new Error("Guest upload limit reached: up to 5 uploads and 300 GiB per 24 hours.");
       await upload.complete(parts);
     } catch (e) {
       try { await upload.abort(); } catch {}
