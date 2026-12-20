@@ -111,6 +111,27 @@ async function handle(request, env) {
   if (url.pathname === "/api/health" && request.method === "GET") {
     const missingBindings = ["DB", "MEDIA", "JOBS"].filter(key => !env[key]);
     const missingConfiguration = ["API_TOKEN", "PROCESSOR_URL", "PROCESSOR_TOKEN", "PROCESSOR_CALLBACK_TOKEN"].filter(key => !env[key]);
+    let processorHealth = null;
+    if (url.searchParams.get("deep") === "1") {
+      processorHealth = { reachable: false, configured: false };
+      if (env.PROCESSOR_URL) {
+        try {
+          const response = await fetch(env.PROCESSOR_URL.replace(/\/+$/, "") + "/health", {
+            signal: AbortSignal.timeout(4000)
+          });
+          let details = {};
+          try { details = await response.json(); } catch {}
+          processorHealth = {
+            reachable: response.ok,
+            httpStatus: response.status,
+            configured: details.configured === true,
+            missingConfiguration: Array.isArray(details.missingConfiguration) ? details.missingConfiguration : []
+          };
+        } catch {
+          processorHealth = { reachable: false, configured: false };
+        }
+      }
+    }
     return json({
       ok: true,
       service: "OV CLIP AI API",
@@ -118,7 +139,8 @@ async function handle(request, env) {
       configured: missingBindings.length === 0 && missingConfiguration.length === 0,
       missingBindings,
       missingConfiguration,
-      mediaProcessorConfigured: !!env.PROCESSOR_URL
+      mediaProcessorConfigured: !!env.PROCESSOR_URL,
+      ...(processorHealth ? { processor: processorHealth } : {})
     }, 200, headers);
   }
   if (url.pathname === "/api/session" && request.method === "POST") {
