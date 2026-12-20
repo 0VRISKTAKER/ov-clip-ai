@@ -160,7 +160,9 @@ async function exportClip(c,button){
  try{
   if(!state.cloudJobId)throw Error("This clip is not attached to a cloud processing job.");
   progress(92,"Downloading finished clip…","Retrieving the rendered MP4 from secure cloud storage.");
-  const response=await api("/api/jobs/"+state.cloudJobId+"/clips/"+c.cloudIndex);
+  const token=getApiToken();if(!token)throw Error("Your API token is required.");
+  const response=await fetch(API_BASE+"/api/jobs/"+state.cloudJobId+"/clips/"+c.cloudIndex,{headers:{Authorization:"Bearer "+token}});
+  if(!response.ok){let detail="HTTP "+response.status;try{detail=(await response.json()).error||detail}catch{}throw Error(detail)}
   const blob=await response.blob(),url=URL.createObjectURL(blob),a=document.createElement("a");
   a.href=url;a.download="ov-clip-"+(c.cloudIndex+1)+".mp4";a.click();setTimeout(()=>URL.revokeObjectURL(url),60000);
   progress(100,"Clip downloaded","On iPhone, open the download and use Share → Save Video.");
