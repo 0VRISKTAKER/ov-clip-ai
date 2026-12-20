@@ -21,7 +21,7 @@ Updated: 2026-12-19
 | CPU FFmpeg + Whisper processor | Render service is deployed and its /health endpoint returns HTTP 200; storage credentials, callback configuration and real job execution are not configured or end-to-end tested |
 | Multimodal moment analysis | Not implemented; current ranking combines transcript heuristics with coarse scene-change counts only |
 | Timeline editor | Not implemented |
-| Animated word-highlight captions | Implemented in the processor using Whisper word timestamps and ASS karaoke rendering; real rendered output still needs end-to-end verification |
+| Animated word-highlight captions | Implemented in the processor using Whisper word timestamps and ASS karaoke rendering; selectable bold/classic/minimal themes and top/center/bottom placement added; real rendered output still needs end-to-end verification |
 | Subject tracking and smart reframing | Not implemented; processor uses center crop/pad |
 | Production publishing integrations | Not implemented |
 
