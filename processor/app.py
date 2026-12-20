@@ -23,6 +23,8 @@ class Settings(BaseModel):
     focalY:float=Field(default=50,ge=0,le=100)
     language:str="auto"
     momentTypes:list[str]=Field(default_factory=lambda:["best-overall"],max_length=8)
+    captionStyle:Literal["bold","classic","minimal"]="bold"
+    captionPosition:Literal["bottom","center","top"]="bottom"
 class Job(BaseModel):
     jobId:str=Field(pattern=r"^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}$")
     objectKey:str=Field(pattern=r"^uploads/[0-9a-fA-F-]{36}$",max_length=64)
@@ -107,7 +109,7 @@ def process(job):
             else: vf="scale=1280:720:force_original_aspect_ratio=decrease,pad=1280:720:(ow-iw)/2:(oh-ih)/2"; dims=[1280,720]
             clip=root/f"clip-{i+1}.mp4"
             caption_file=root/f"captions-{i+1}.ass"
-            caption_file.write_text(build_ass_captions(transcript,c["start"],c["end"],ratio),encoding="utf-8")
+            caption_file.write_text(build_ass_captions(transcript,c["start"],c["end"],ratio,job.settings.captionStyle,job.settings.captionPosition),encoding="utf-8")
             caption_filter=f"subtitles=filename='{caption_file}'"
             ffmpeg(["ffmpeg","-y","-ss",str(c["start"]),"-i",str(src),"-t",str(c["end"]-c["start"]),"-vf",vf+","+caption_filter,"-c:v","libx264","-preset",os.getenv("FFMPEG_PRESET","veryfast"),"-crf","23","-af","loudnorm=I=-16:TP=-1.5:LRA=11","-c:a","aac","-b:a","128k","-movflags","+faststart",str(clip)])
             key=f"outputs/{jid}/clip-{i+1}.mp4"
@@ -115,7 +117,7 @@ def process(job):
             outputs.append({**c,"objectKey":key,"width":dims[0],"height":dims[1],"duration":round(c["end"]-c["start"],2)})
         transcript_key=f"outputs/{jid}/transcript.json"
         store.put_object(Bucket=bucket,Key=transcript_key,Body=json.dumps({"language":info.language,"segments":transcript}).encode(),ContentType="application/json")
-        result={"clips":outputs,"transcriptObjectKey":transcript_key,"sourceDuration":duration,"detectedLanguage":info.language,"engine":"faster-whisper+ffmpeg","analysisType":"transcript-plus-scene-change-heuristic","visualSceneChanges":len(scene_times),"captionStyle":"burned-in-word-groups"}
+        result={"clips":outputs,"transcriptObjectKey":transcript_key,"sourceDuration":duration,"detectedLanguage":info.language,"engine":"faster-whisper+ffmpeg","analysisType":"transcript-plus-scene-change-heuristic","visualSceneChanges":len(scene_times),"captionStyle":job.settings.captionStyle,"captionPosition":job.settings.captionPosition}
         update(jid,status="complete",progress=100,stage="complete",result=result)
         callback(jid,{"status":"complete","progress":100,"stage":"complete","result":result})
 
