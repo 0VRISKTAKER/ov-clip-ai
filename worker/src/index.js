@@ -62,8 +62,13 @@ function allowedImportUrl(raw, env) {
   if (url.protocol !== "https:" || url.username || url.password || url.port || url.hostname.startsWith("[") || /^\d{1,3}(\.\d{1,3}){3}$/.test(url.hostname)) {
     throw new Error("Only public HTTPS media URLs are accepted.");
   }
+  if (url.hostname === "localhost" || url.hostname.endsWith(".localhost") || url.hostname.endsWith(".local") || url.hostname.endsWith(".internal")) {
+    throw new Error("Local and private network hosts cannot be imported.");
+  }
   const hosts = (env.IMPORT_HOSTS || "").split(",").map(x => x.trim().toLowerCase()).filter(Boolean);
-  if (!hosts.includes(url.hostname.toLowerCase())) throw new Error("This host is not enabled for direct media import.");
+  const hostname = url.hostname.toLowerCase();
+  const allowed = hosts.some(host => host.startsWith("*.") ? hostname.endsWith(host.slice(1)) && hostname !== host.slice(2) : hostname === host);
+  if (!allowed) throw new Error("This host is not enabled for direct media import.");
   return url;
 }
 async function handle(request, env) {
