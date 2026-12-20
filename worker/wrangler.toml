@@ -22,3 +22,8 @@ binding = "JOBS"
 queue = "ov-clip-ai-jobs"
 max_batch_size = 1
 max_retries = 3
+
+[[queues.consumers]]
+queue = "ov-clip-ai-jobs"
+max_batch_size = 1
+max_retries = 3
