@@ -290,6 +290,7 @@ test("guest sessions are issued automatically and only hashes are stored", async
     DB: {
       prepare(sql) {
         return {
+          run: async () => { inserts.push({ sql, args: [] }); return { meta: { changes: 1 } }; },
           bind(...args) {
             return {
               run: async () => { inserts.push({ sql, args }); return { meta: { changes: 1 } }; },
