@@ -9,7 +9,7 @@ This is an orchestration API scaffold, not a deployed video processor. GitHub Pa
 - R2 bucket named `ov-clip-ai-media`
 - Queue named `ov-clip-ai-jobs`
 - Private Worker secrets: `API_TOKEN`, `PROCESSOR_URL`, `PROCESSOR_TOKEN` and `PROCESSOR_CALLBACK_TOKEN`. `API_TOKEN` remains server-side only and is never entered into the PWA.
-- Optional `IMPORT_HOSTS`: comma-separated exact HTTPS hostnames that are explicitly permitted for direct media-file imports
+- Optional `IMPORT_HOSTS`: comma-separated exact HTTPS hostnames or `*.example.com` suffix entries that are explicitly permitted for direct media-file imports
 
 ## Setup
 
@@ -24,7 +24,7 @@ Do not put API tokens in committed files or public GitHub Pages source. The curr
 
 ## Import policy and limits
 
-- Direct imports are fetched server-side and limited to exact hostnames in `IMPORT_HOSTS`, HTTPS, non-redirecting responses, declared video content types and 150 GiB. `IMPORT_HOSTS` must be explicitly populated; an empty list disables direct imports.
+- Direct imports are fetched server-side and limited to exact or explicitly wildcarded hostnames in `IMPORT_HOSTS`, HTTPS, non-redirecting responses, declared video content types and 150 GiB. `IMPORT_HOSTS` is prefilled in `wrangler.toml` for selected public file hosts; add other trusted hosts explicitly. An empty list disables direct imports.
 - YouTube, Twitch and Kick watch-page URLs are not treated as direct media files. Their authenticated/platform-compliant ingestion adapters are not implemented here. Never bypass DRM, access controls, private VOD permissions, or platform restrictions.
 - The Queue consumer submits jobs to `processor/`, a separately deployed CPU container using FFmpeg and faster-whisper. It transcribes, ranks transcript-derived candidates and renders MP4s. It is not a multimodal visual model and does not perform subject tracking.
 - The current worker intentionally reports jobs as blocked if no processor is configured. It does not pretend to have generated clips.
