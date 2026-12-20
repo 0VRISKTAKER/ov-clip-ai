@@ -1,1 +1,1 @@
-Trigger a fresh Cloudflare Workers Build from platform/ov-clip-ai-foundation.
+Deploy the latest main branch Worker source. Expected health buildId: guest-session-route-2026-12-20.
