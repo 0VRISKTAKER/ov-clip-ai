@@ -116,7 +116,7 @@ async function handle(request, env) {
       processorHealth = { reachable: false, configured: false };
       if (env.PROCESSOR_URL) {
         try {
-          const response = await fetch(env.PROCESSOR_URL.replace(/\\/$/, "") + "/health", {
+          const response = await fetch(env.PROCESSOR_URL.replace(/\/+$/, "") + "/health", {
             signal: AbortSignal.timeout(4000)
           });
           let details = {};
