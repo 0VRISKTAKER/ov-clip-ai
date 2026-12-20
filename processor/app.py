@@ -164,7 +164,7 @@ def render_edited_clip(jid:str,clip_index:int,body:ClipRenderRequest,authorizati
         ass.write_text(build_ass_captions(transcript,body.start,body.end,ratio,body.settings.captionStyle,body.settings.captionPosition),encoding="utf-8")
         clip=root/"edited.mp4"
         ffmpeg(["ffmpeg","-y","-ss",str(body.start),"-i",str(src),"-t",str(body.end-body.start),"-vf",vf+f",subtitles=filename='{ass}'","-c:v","libx264","-preset",os.getenv("FFMPEG_PRESET","veryfast"),"-crf","23","-af","loudnorm=I=-16:TP=-1.5:LRA=11","-c:a","aac","-b:a","128k","-movflags","+faststart",str(clip)])
-        key=f"outputs/{jid}/edited-{clip_index+1}-{int(body.start*10)}-{int(body.end*10)}.mp4"
+        key=f"outputs/{jid}/edited-{clip_index+1}-{secrets.token_hex(8)}.mp4"
         store.upload_file(str(clip),bucket,key,ExtraArgs={"ContentType":"video/mp4"})
         return {"ok":True,"objectKey":key,"width":dims[0],"height":dims[1],"duration":round(body.end-body.start,2)}
 @app.get("/health")
