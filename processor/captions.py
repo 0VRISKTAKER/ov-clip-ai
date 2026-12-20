@@ -34,11 +34,20 @@ def _karaoke(words: list[dict], clip_start: float, clip_end: float) -> tuple[flo
         parts.append(f"{{\\kf{duration_cs}}}{text}")
     return valid[0][0], valid[-1][1], " ".join(parts)
 
-def build_ass_captions(segments: list[dict], clip_start: float, clip_end: float, ratio: str = "9:16") -> str:
-    """Build centered, outlined ASS captions with progressive per-word highlighting."""
+def build_ass_captions(segments: list[dict], clip_start: float, clip_end: float, ratio: str = "9:16",
+                       caption_style: str = "bold", caption_position: str = "bottom") -> str:
+    """Build aspect-aware ASS captions with selectable theme and safe-area placement."""
     width, height = (1080, 1080) if ratio == "1:1" else ((1280, 720) if ratio == "16:9" else (720, 1280))
-    font_size = 56 if ratio == "9:16" else (54 if ratio == "1:1" else 42)
-    margin_v = 145 if ratio == "9:16" else (90 if ratio == "1:1" else 55)
+    styles = {
+        "bold": {"size": 56, "bold": -1, "outline": 5, "shadow": 1, "back": "&H64000000"},
+        "classic": {"size": 46, "bold": 0, "outline": 3, "shadow": 0, "back": "&H64000000"},
+        "minimal": {"size": 42, "bold": -1, "outline": 2, "shadow": 0, "back": "&H00000000"},
+    }
+    selected = styles.get(caption_style, styles["bold"])
+    font_size = selected["size"] if ratio == "9:16" else (selected["size"] - 2 if ratio == "1:1" else selected["size"] - 12)
+    positions = {"bottom": (2, 145 if ratio == "9:16" else (90 if ratio == "1:1" else 55)),
+                 "center": (5, 0), "top": (8, 90 if ratio == "9:16" else 55)}
+    alignment, margin_v = positions.get(caption_position, positions["bottom"])
     events = []
     for segment in segments or []:
         try:
@@ -72,7 +81,7 @@ PlayResY: {height}
 
 [V4+ Styles]
 Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding
-Style: Default,DejaVu Sans,{font_size},&H00FFFFFF,&H0000FFFF,&H00000000,&H64000000,-1,0,0,0,100,100,0,0,1,5,1,2,48,48,{margin_v},1
+Style: Default,DejaVu Sans,{font_size},&H00FFFFFF,&H0000FFFF,&H00000000,{selected['back']},{selected['bold']},0,0,0,100,100,0,0,1,{selected['outline']},{selected['shadow']},{alignment},48,48,{margin_v},1
 
 [Events]
 Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
