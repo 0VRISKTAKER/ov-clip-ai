@@ -326,3 +326,48 @@ test("expired or unknown guest sessions cannot access private APIs", async () =>
   }), env);
   assert.equal(response.status, 401);
 });
+
+
+test("direct video imports stream into private R2 multipart storage", async () => {
+  const originalFetch = globalThis.fetch;
+  const uploaded = [];
+  let completed = false;
+  globalThis.fetch = async () => new Response(new Uint8Array([1, 2, 3, 4]), {
+    status: 200,
+    headers: { "content-type": "video/mp4" }
+  });
+  try {
+    const env = {
+      API_TOKEN: "api-secret",
+      IMPORT_HOSTS: "media.example",
+      MEDIA: {
+        async createMultipartUpload() {
+          return {
+            uploadPart(partNumber) {
+              return { upload: async bytes => {
+                uploaded.push({ partNumber, size: bytes.byteLength });
+                return { partNumber, etag: "etag-" + partNumber };
+              } };
+            },
+            async complete(parts) { completed = parts.length === 1; },
+            async abort() {}
+          };
+        }
+      }
+    };
+    const response = await worker.fetch(new Request("https://api.example.test/api/imports/direct", {
+      method: "POST",
+      headers: { "content-type": "application/json", authorization: "Bearer api-secret" },
+      body: JSON.stringify({ url: "https://media.example/video.mp4" })
+    }), env);
+    assert.equal(response.status, 201);
+    const body = await response.json();
+    assert.equal(body.bytes, 4);
+    assert.equal(body.sourceHost, "media.example");
+    assert.equal(uploaded.length, 1);
+    assert.equal(uploaded[0].size, 4);
+    assert.equal(completed, true);
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
