@@ -79,6 +79,31 @@ function allowedImportUrl(raw, env) {
   if (!allowed) throw new Error("This host is not enabled for direct media import.");
   return url;
 }
+async function fetchAllowedMedia(initialUrl, env) {
+  let current = initialUrl;
+  for (let hop = 0; hop <= 5; hop++) {
+    // Revalidate every redirect destination against the HTTPS host allowlist.
+    current = allowedImportUrl(current.href, env);
+    let response;
+    try {
+      response = await fetch(current.href, {
+        redirect: "manual",
+        headers: { "User-Agent": "OV-CLIP-AI/0.1 media importer" }
+      });
+    } catch {
+      throw new Error("The source could not be reached.");
+    }
+    if (![301, 302, 303, 307, 308].includes(response.status)) return { response, url: current };
+    const location = response.headers.get("Location");
+    if (!location || hop === 5) throw new Error("The source redirected too many times or returned an invalid redirect.");
+    let next;
+    try { next = new URL(location, current); } catch { throw new Error("The source returned an invalid redirect URL."); }
+    if (next.protocol !== "https:") throw new Error("Redirects must remain on HTTPS.");
+    current = next;
+  }
+  throw new Error("The source redirected too many times.");
+}
+
 async function handle(request, env) {
   const headers = cors(request, env);
   if (request.method === "OPTIONS") return new Response(null, { status: 204, headers });
@@ -193,17 +218,19 @@ async function handle(request, env) {
     let source;
     try { source = allowedImportUrl(body.url, env); } catch (e) { return json({ error: e.message }, 422, headers); }
     if (!env.MEDIA) return json({ error: "Media storage is not configured." }, 503, headers);
-    let response;
-    try { response = await fetch(source.href, { redirect: "manual", headers: { "User-Agent": "OV-CLIP-AI/0.1 media importer" } }); }
-    catch { return json({ error: "The source could not be reached." }, 502, headers); }
-    if (response.status >= 300 && response.status < 400) return json({ error: "Redirects are not accepted for security. Use the final direct media URL." }, 422, headers);
+    let fetched;
+    try { fetched = await fetchAllowedMedia(source, env); }
+    catch (e) { return json({ error: e.message }, 422, headers); }
+    const { response, url: finalSource } = fetched;
     if (!response.ok) return json({ error: `Source returned HTTP ${response.status}.` }, 502, headers);
     const suppliedType = (response.headers.get("Content-Type") || "").split(";")[0].toLowerCase();
-    const extension = source.pathname.match(/\.(mp4|mov|webm|m4v)$/i)?.[1]?.toLowerCase();
+    const extension = finalSource.pathname.match(/\.(mp4|mov|webm|m4v)$/i)?.[1]?.toLowerCase() || "";
     const type = suppliedType.startsWith("video/") ? suppliedType : ({ mp4: "video/mp4", mov: "video/quicktime", webm: "video/webm", m4v: "video/x-m4v" }[extension] || "");
     if (!type) return json({ error: "URL did not return a recognized video file." }, 415, headers);
     const declaredSize = Number(response.headers.get("Content-Length") || 0);
+    if (!declaredSize) return json({ error: "This direct link does not provide a file size. Use a direct media link with a Content-Length header or upload the video." }, 411, headers);
     if (declaredSize > MAX_UPLOAD_BYTES) return json({ error: "Direct import exceeds the 150 GiB limit." }, 413, headers);
+    if (!await withinUploadQuota(env, auth, declaredSize)) return json({ error: "Guest upload limit reached: up to 5 uploads and 300 GiB per 24 hours." }, 429, headers);
     if (!response.body) return json({ error: "The source returned an empty media stream." }, 502, headers);
     const objectId = id(), objectKey = `uploads/${objectId}`;
     const upload = await env.MEDIA.createMultipartUpload(objectKey, { httpMetadata: { contentType: type } });
@@ -239,15 +266,14 @@ async function handle(request, env) {
         const part = await upload.uploadPart(partNumber).upload(pending);
         parts.push({ partNumber: part.partNumber, etag: part.etag });
       }
-      if (!parts.length || (declaredSize && total !== declaredSize)) throw new Error("The source stream was empty or incomplete.");
-      if (!await withinUploadQuota(env, auth, total)) throw new Error("Guest upload limit reached: up to 5 uploads and 300 GiB per 24 hours.");
+      if (!parts.length || total !== declaredSize) throw new Error("The source stream was empty or incomplete.");
       await upload.complete(parts);
     } catch (e) {
       try { await upload.abort(); } catch {}
       return json({ error: `Video import failed: ${String(e.message || e).slice(0, 300)}` }, 502, headers);
     }
     if (!auth.admin) await env.DB.prepare("INSERT INTO upload_sessions (object_id, session_hash, upload_id, size, completed, created_at) VALUES (?, ?, ?, ?, 1, datetime('now'))").bind(objectId, auth.sessionHash, objectId, total).run();
-    return json({ uploadId: objectId, objectKey, bytes: total, sourceHost: source.hostname }, 201, headers);
+    return json({ uploadId: objectId, objectKey, bytes: total, sourceHost: finalSource.hostname }, 201, headers);
   }
 
   if (url.pathname === "/api/jobs" && request.method === "POST") {
