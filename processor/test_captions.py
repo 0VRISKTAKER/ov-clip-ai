@@ -31,6 +31,22 @@ class CaptionTests(unittest.TestCase):
         ass = build_ass_captions([{"start": 20, "end": 22, "text": "later"}], 0, 10)
         self.assertNotIn("Dialogue:", ass)
 
+    def test_caption_themes_and_positions_are_applied(self):
+        bold = build_ass_captions([{"start": 0, "end": 2, "text": "Bold"}], 0, 3, "9:16", "bold", "top")
+        classic = build_ass_captions([{"start": 0, "end": 2, "text": "Classic"}], 0, 3, "9:16", "classic", "center")
+        minimal = build_ass_captions([{"start": 0, "end": 2, "text": "Minimal"}], 0, 3, "9:16", "minimal", "bottom")
+        self.assertIn(",56,&H00FFFFFF", bold)
+        self.assertIn(",46,&H00FFFFFF", classic)
+        self.assertIn(",42,&H00FFFFFF", minimal)
+        self.assertIn(",8,48,48,90,1", bold)
+        self.assertIn(",5,48,48,0,1", classic)
+        self.assertIn(",2,48,48,145,1", minimal)
+
+    def test_invalid_caption_options_fall_back_to_safe_defaults(self):
+        ass = build_ass_captions([], 0, 1, "9:16", "unknown", "unknown")
+        self.assertIn(",56,&H00FFFFFF", ass)
+        self.assertIn(",2,48,48,145,1", ass)
+
     def test_sanitizes_ass_override_tokens(self):
         ass = build_ass_captions([{"start": 0, "end": 2, "text": "{\pos(1,2)}safe"}], 0, 3)
         self.assertNotIn(r"{\pos", ass)

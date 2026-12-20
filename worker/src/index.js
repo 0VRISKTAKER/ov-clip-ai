@@ -299,7 +299,9 @@ async function handle(request, env) {
       focalX: Number.isFinite(Number(body.settings?.focalX)) ? Math.max(0, Math.min(100, Number(body.settings.focalX))) : 50,
       focalY: Number.isFinite(Number(body.settings?.focalY)) ? Math.max(0, Math.min(100, Number(body.settings.focalY))) : 50,
       language: String(body.settings?.language || "auto").slice(0, 12),
-      momentTypes: Array.isArray(body.settings?.momentTypes) ? body.settings.momentTypes.slice(0, 8).map(x => String(x).slice(0, 24)) : ["best-overall"]
+      momentTypes: Array.isArray(body.settings?.momentTypes) ? body.settings.momentTypes.slice(0, 8).map(x => String(x).slice(0, 24)) : ["best-overall"],
+      captionStyle: ["bold", "classic", "minimal"].includes(body.settings?.captionStyle) ? body.settings.captionStyle : "bold",
+      captionPosition: ["bottom", "center", "top"].includes(body.settings?.captionPosition) ? body.settings.captionPosition : "bottom"
     };
     await env.DB.prepare("INSERT INTO jobs (id, object_key, status, settings_json, created_at, updated_at) VALUES (?, ?, 'queued', ?, datetime('now'), datetime('now'))").bind(jobId, objectKey, JSON.stringify(settings)).run();
     if (!auth.admin) await env.DB.prepare("INSERT INTO job_sessions (job_id, session_hash, created_at) VALUES (?, ?, datetime('now'))").bind(jobId, auth.sessionHash).run();
@@ -315,6 +317,35 @@ async function handle(request, env) {
     const row = await env.DB.prepare("SELECT id, status, progress, stage, result_json, error, created_at, updated_at FROM jobs WHERE id = ?").bind(jobId).first();
     if (!row) return json({ error: "Job not found." }, 404, headers);
     return json({ ...row, result: row.result_json ? JSON.parse(row.result_json) : null }, 200, headers);
+  }
+  const renderMatch = url.pathname.match(/^\/api\/jobs\/([0-9a-f-]{36})\/clips\/(\d+)\/render$/i);
+  if (renderMatch && request.method === "POST") {
+    if (!env.DB || !env.MEDIA || !env.PROCESSOR_URL || !env.PROCESSOR_TOKEN) return json({ error: "Clip rendering is not configured." }, 503, headers);
+    const jobId = renderMatch[1], clipIndex = Number(renderMatch[2]);
+    if (!await ownsJob(env, auth, jobId)) return json({ error: "Job not found." }, 404, headers);
+    const row = await env.DB.prepare("SELECT object_key, settings_json, result_json, status FROM jobs WHERE id = ?").bind(jobId).first();
+    if (!row || row.status !== "complete" || !row.result_json) return json({ error: "Clip is not ready." }, 404, headers);
+    const result = JSON.parse(row.result_json), clip = result.clips?.[clipIndex];
+    if (!clip || !Number.isInteger(clipIndex) || clipIndex < 0 || clipIndex >= 10) return json({ error: "Clip not found." }, 404, headers);
+    let body;
+    try { body = await request.json(); } catch { return json({ error: "Expected trim settings." }, 400, headers); }
+    if (!body || typeof body !== "object" || Array.isArray(body)) return json({ error: "Expected trim settings." }, 400, headers);
+    const start = Number(body.start), end = Number(body.end), duration = Number(result.sourceDuration);
+    if (!Number.isFinite(start) || !Number.isFinite(end) || !Number.isFinite(duration) || duration <= 0 || start < 0 || end > duration || end - start < 3) return json({ error: "Trim must stay inside the source and be at least 3 seconds." }, 422, headers);
+    const processor = await fetch(env.PROCESSOR_URL.replace(/\/$/, "") + "/jobs/" + jobId + "/clips/" + clipIndex + "/render", {
+      method: "POST",
+      headers: { "content-type": "application/json", "authorization": "Bearer " + env.PROCESSOR_TOKEN },
+      body: JSON.stringify({ jobId, objectKey: row.object_key, clipIndex, start, end, settings: JSON.parse(row.settings_json) })
+    });
+    if (!processor.ok) {
+      const detail = await processor.text();
+      return json({ error: "The processor could not render this trim: " + detail.slice(0, 400) }, processor.status >= 400 && processor.status < 600 ? processor.status : 502, headers);
+    }
+    const rendered = await processor.json();
+    if (!rendered.objectKey || !rendered.objectKey.startsWith("outputs/" + jobId + "/")) return json({ error: "Processor returned an invalid render location." }, 502, headers);
+    const object = await env.MEDIA.get(rendered.objectKey);
+    if (!object) return json({ error: "Rendered clip is missing from storage." }, 502, headers);
+    return new Response(object.body, { status: 200, headers: { ...headers, "Content-Type": "video/mp4", "Content-Length": String(object.size), "Content-Disposition": `attachment; filename="ov-clip-${clipIndex + 1}-edited.mp4"`, "Cache-Control": "private, no-store" } });
   }
   const clipMatch = url.pathname.match(/^\/api\/jobs\/([0-9a-f-]{36})\/clips\/(\d+)$/i);
   if (clipMatch && request.method === "GET") {

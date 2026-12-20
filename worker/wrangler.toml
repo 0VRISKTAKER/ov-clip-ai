@@ -20,5 +20,16 @@ bucket_name = "ov-clip-ai-media"
 [[queues.producers]]
 binding = "JOBS"
 queue = "ov-clip-ai-jobs"
+
+[[queues.consumers]]
+queue = "ov-clip-ai-jobs"
 max_batch_size = 1
 max_retries = 3
+
+# Preview has no storage or queue bindings until isolated staging resources exist.
+# This intentionally makes preview health report missing bindings rather than
+# allowing branch tests to mutate production D1, R2, or the production queue.
+[previews.vars]
+APP_ORIGINS = "https://0vrisktaker.github.io"
+IMPORT_HOSTS = ""
+PROCESSOR_URL = ""
