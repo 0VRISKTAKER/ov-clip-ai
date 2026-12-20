@@ -556,7 +556,8 @@ test("clip edit rejects trim ranges outside the original video", async () => {
         object_key: "uploads/123e4567-e89b-12d3-a456-426614174001", settings_json: "{}",
         result_json: JSON.stringify({ sourceDuration: 30, clips: [{ objectKey: "outputs/" + jobId + "/clip-1.mp4" }] }),
         status: "complete"
-      }) }; } }; } }
+      }) }; } }; } },
+      MEDIA: { get: async () => null }
     };
     const response = await worker.fetch(new Request("https://api.example.test/api/jobs/" + jobId + "/clips/0/render", {
       method: "POST", headers: { authorization: "Bearer api-secret", "content-type": "application/json" },
