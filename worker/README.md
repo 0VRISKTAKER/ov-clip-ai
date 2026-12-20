@@ -31,4 +31,4 @@ Do not put API tokens in committed files or public GitHub Pages source. The curr
 
 ## Security
 
-Use a unique random API token, exact CORS origins, strict import host allowlists, short-lived upload credentials and per-user authorization before production. Guest sessions are anonymous and limited to 5 processing jobs per 24 hours and 30 session creations per IP per day. Upload and job records are scoped to the issuing session. This is an early access boundary, not a substitute for full accounts, billing, abuse monitoring, retention/deletion controls or a production audit system.
+Use a unique random API token, exact CORS origins, strict import host allowlists, short-lived upload credentials and per-user authorization before production. Guest sessions are anonymous and limited to 5 processing jobs and 5 uploads (up to 300 GiB total) per 24 hours, plus 30 session creations per IP per day. Upload and job records are scoped to the issuing session. This is an early access boundary, not a substitute for full accounts, billing, abuse monitoring, retention/deletion controls or a production audit system.
