@@ -115,6 +115,7 @@ async function handle(request, env) {
       ok: true,
       service: "OV CLIP AI API",
       version: "0.1.0",
+      buildId: "guest-session-route-2026-12-20",
       configured: missingBindings.length === 0 && missingConfiguration.length === 0,
       missingBindings,
       missingConfiguration,
