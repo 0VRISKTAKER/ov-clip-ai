@@ -1,4 +1,5 @@
 const MAX_UPLOAD_BYTES = 5 * 1024 * 1024 * 1024 * 1024;
+const MAX_SINGLE_UPLOAD_BYTES = 100 * 1024 * 1024;
 const MAX_MULTIPART_PARTS = 10000;
 const ID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 const UPLOAD_KEY_RE = /^uploads\/[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
@@ -83,7 +84,7 @@ async function handle(request, env) {
     const type = request.headers.get("Content-Type") || "";
     const length = Number(request.headers.get("Content-Length") || 0);
     if (!type.toLowerCase().startsWith("video/")) return json({ error: "Upload must be a video file." }, 415, headers);
-    if (!length || length > MAX_UPLOAD_BYTES) return json({ error: "Video must be under 100 MB for this upload endpoint." }, 413, headers);
+    if (!length || length > MAX_SINGLE_UPLOAD_BYTES) return json({ error: "Use multipart upload for videos over 100 MB." }, 413, headers);
     const objectId = id();
     const objectKey = `uploads/${objectId}`;
     await env.MEDIA.put(objectKey, request.body, { httpMetadata: { contentType: type } });
@@ -102,7 +103,7 @@ async function handle(request, env) {
     const upload = await env.MEDIA.createMultipartUpload(objectKey, { httpMetadata: { contentType: type } });
     return json({ objectId, objectKey, uploadId: upload.uploadId, size }, 201, headers);
   }
-  const partMatch = url.pathname.match(/^\\/api\\/uploads\\/([0-9a-f-]{36})\\/parts\\/(\\d+)$/i);
+  const partMatch = url.pathname.match(/^\/api\/uploads\/([0-9a-f-]{36})\/parts\/(\\d+)$/i);
   if (partMatch && request.method === "PUT") {
     if (!env.MEDIA) return json({ error: "Media storage is not configured." }, 503, headers);
     const partNumber = Number(partMatch[2]), uploadId = url.searchParams.get("uploadId") || "";
@@ -111,7 +112,7 @@ async function handle(request, env) {
     const part = await env.MEDIA.resumeMultipartUpload(objectKey, uploadId).uploadPart(partNumber).upload(request.body);
     return json({ partNumber: part.partNumber, etag: part.etag }, 200, headers);
   }
-  const completeMatch = url.pathname.match(/^\\/api\\/uploads\\/([0-9a-f-]{36})\\/complete$/i);
+  const completeMatch = url.pathname.match(/^\/api\/uploads\/([0-9a-f-]{36})\/complete$/i);
   if (completeMatch && request.method === "POST") {
     if (!env.MEDIA) return json({ error: "Media storage is not configured." }, 503, headers);
     let body;
