@@ -1,4 +1,4 @@
-const VERSION="ovclip-v5";
+const VERSION="ovclip-v6";
 const CACHE=VERSION+"-shell";
 const SHELL=["./","./index.html","./style.css","./app.js","./captions.js","./transcript.js","./formats.js","./manifest.webmanifest","./icon-192.png","./icon-512.png"];
 self.addEventListener("install",event=>event.waitUntil(caches.open(CACHE).then(c=>c.addAll(SHELL)).then(()=>self.skipWaiting())));
