@@ -1,0 +1,283 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import worker from "../src/index.js";
+
+const appEnv = { APP_ORIGINS: "https://0vrisktaker.github.io" };
+
+function mockDb(onRun) {
+  return {
+    prepare(sql) {
+      return {
+        bind(...args) {
+          return {
+            run: async () => onRun(sql, args)
+          };
+        }
+      };
+    }
+  };
+}
+
+test("health endpoint reports API status without exposing secrets", async () => {
+  const response = await worker.fetch(new Request("https://api.example.test/api/health"), appEnv);
+  assert.equal(response.status, 200);
+  const body = await response.json();
+  assert.equal(body.ok, true);
+  assert.equal(body.service, "OV CLIP AI API");
+  assert.equal(body.configured, false);
+  assert.ok(body.missingBindings.includes("DB"));
+  assert.ok(body.missingConfiguration.includes("API_TOKEN"));
+  assert.equal("token" in body, false);
+});
+
+test("private endpoints reject missing credentials", async () => {
+  const response = await worker.fetch(new Request("https://api.example.test/api/jobs", {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: "{}"
+  }), appEnv);
+  assert.equal(response.status, 401);
+});
+
+test("CORS only reflects the configured app origin", async () => {
+  const allowed = await worker.fetch(new Request("https://api.example.test/api/health", {
+    headers: { Origin: "https://0vrisktaker.github.io" }
+  }), appEnv);
+  assert.equal(allowed.headers.get("access-control-allow-origin"), "https://0vrisktaker.github.io");
+
+  const denied = await worker.fetch(new Request("https://api.example.test/api/health", {
+    headers: { Origin: "https://attacker.example" }
+  }), appEnv);
+  assert.equal(denied.headers.get("access-control-allow-origin"), null);
+});
+
+test("processor callbacks require their own secret and persist progress", async () => {
+  const updates = [];
+  const env = {
+    PROCESSOR_CALLBACK_TOKEN: "callback-secret",
+    DB: mockDb((sql, args) => {
+      updates.push({ sql, args });
+      return { meta: { changes: 1 } };
+    })
+  };
+  const url = "https://api.example.test/internal/jobs/123e4567-e89b-12d3-a456-426614174000/complete";
+
+  const denied = await worker.fetch(new Request(url, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ status: "processing", progress: 30 })
+  }), env);
+  assert.equal(denied.status, 401);
+
+  const accepted = await worker.fetch(new Request(url, {
+    method: "POST",
+    headers: { "content-type": "application/json", authorization: "Bearer callback-secret" },
+    body: JSON.stringify({ status: "processing", progress: 30, stage: "transcribing" })
+  }), env);
+  assert.equal(accepted.status, 200);
+  assert.equal(updates.length, 1);
+  assert.equal(updates[0].args[0], "processing");
+  assert.equal(updates[0].args[1], 30);
+});
+
+test("queue submission cannot overwrite a fast terminal processor callback", async () => {
+  const updates = [];
+  const originalFetch = globalThis.fetch;
+  globalThis.fetch = async () => new Response(JSON.stringify({
+    jobId: "123e4567-e89b-12d3-a456-426614174000",
+    status: "queued"
+  }), { status: 202, headers: { "content-type": "application/json" } });
+
+  try {
+    const env = {
+      PROCESSOR_URL: "https://processor.example.test",
+      PROCESSOR_TOKEN: "processor-secret",
+      DB: mockDb((sql, args) => {
+        updates.push({ sql, args });
+        return { meta: { changes: 1 } };
+      })
+    };
+    const message = {
+      body: {
+        jobId: "123e4567-e89b-12d3-a456-426614174000",
+        objectKey: "uploads/test",
+        settings: {}
+      },
+      ack() {},
+      retry() {}
+    };
+
+    await worker.queue({ messages: [message] }, env);
+    assert.equal(updates.length, 1);
+    assert.match(
+      updates[0].sql,
+      /CASE WHEN status IN \('queued','retrying'\) THEN 'processing' ELSE status END/
+    );
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
+
+test("late processor callbacks cannot overwrite terminal job states", async () => {
+  let updateSql = "";
+  const env = {
+    PROCESSOR_CALLBACK_TOKEN: "callback-secret",
+    DB: mockDb((sql) => {
+      updateSql = sql;
+      // Simulate D1 refusing to change a job already marked complete.
+      return { meta: { changes: 0 } };
+    })
+  };
+  const url = "https://api.example.test/internal/jobs/123e4567-e89b-12d3-a456-426614174000/complete";
+  const response = await worker.fetch(new Request(url, {
+    method: "POST",
+    headers: { "content-type": "application/json", authorization: "Bearer callback-secret" },
+    body: JSON.stringify({ status: "processing", progress: 70, stage: "transcribing" })
+  }), env);
+  assert.equal(response.status, 404);
+  assert.ok(updateSql.includes("status NOT IN ('complete','failed','cancelled','blocked')"));
+});
+
+
+test("job creation rejects arbitrary R2 object keys", async () => {
+  const env = {
+    API_TOKEN: "api-secret",
+    DB: mockDb(() => ({ meta: { changes: 1 } })),
+    MEDIA: { head: async () => ({ size: 100 }) },
+    JOBS: { send: async () => {} }
+  };
+  const response = await worker.fetch(new Request("https://api.example.test/api/jobs", {
+    method: "POST",
+    headers: { "content-type": "application/json", authorization: "Bearer api-secret" },
+    body: JSON.stringify({ objectKey: "uploads/not-a-uuid", settings: {} })
+  }), env);
+  assert.equal(response.status, 422);
+  assert.match((await response.json()).error, /object ID/);
+});
+
+test("direct imports reject hosts outside the explicit allowlist", async () => {
+  const originalFetch = globalThis.fetch;
+  let called = false;
+  globalThis.fetch = async () => { called = true; return new Response("no"); };
+  try {
+    const env = { ...appEnv, API_TOKEN: "api-secret", IMPORT_HOSTS: "media.example" };
+    const response = await worker.fetch(new Request("https://api.example.test/api/imports/direct", {
+      method: "POST",
+      headers: { "content-type": "application/json", authorization: "Bearer api-secret" },
+      body: JSON.stringify({ url: "https://attacker.example/video.mp4" })
+    }), env);
+    assert.equal(response.status, 422);
+    assert.equal(called, false);
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
+test("direct imports reject redirects instead of following them", async () => {
+  const originalFetch = globalThis.fetch;
+  globalThis.fetch = async () => new Response(null, {
+    status: 302,
+    headers: { Location: "https://other.example/video.mp4" }
+  });
+  try {
+    const env = {
+      ...appEnv,
+      API_TOKEN: "api-secret",
+      IMPORT_HOSTS: "media.example",
+      MEDIA: { put: async () => { throw new Error("redirect must not be stored"); } }
+    };
+    const response = await worker.fetch(new Request("https://api.example.test/api/imports/direct", {
+      method: "POST",
+      headers: { "content-type": "application/json", authorization: "Bearer api-secret" },
+      body: JSON.stringify({ url: "https://media.example/video.mp4" })
+    }), env);
+    assert.equal(response.status, 422);
+    assert.match((await response.json()).error, /Redirects are not accepted/);
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
+test("malformed JSON object shapes return 400 instead of crashing", async () => {
+  const callback = await worker.fetch(new Request("https://api.example.test/internal/jobs/123e4567-e89b-12d3-a456-426614174000/complete", {
+    method: "POST",
+    headers: { "content-type": "application/json", authorization: "Bearer callback-secret" },
+    body: "null"
+  }), { PROCESSOR_CALLBACK_TOKEN: "callback-secret", DB: mockDb(() => ({ meta: { changes: 1 } })) });
+  assert.equal(callback.status, 400);
+
+  const imported = await worker.fetch(new Request("https://api.example.test/api/imports/direct", {
+    method: "POST",
+    headers: { "content-type": "application/json", authorization: "Bearer api-secret" },
+    body: "null"
+  }), { API_TOKEN: "api-secret" });
+  assert.equal(imported.status, 400);
+});
+
+test("job settings clamp manual focal point coordinates", async () => {
+  let storedSettings;
+  const env = {
+    API_TOKEN: "api-secret",
+    DB: {
+      prepare(sql) {
+        return { bind(...args) { return { run: async () => { storedSettings = JSON.parse(args[2]); return { meta: { changes: 1 } }; } }; } };
+      }
+    },
+    MEDIA: { head: async () => ({ size: 100 }) },
+    JOBS: { send: async () => {} }
+  };
+  const response = await worker.fetch(new Request("https://api.example.test/api/jobs", {
+    method: "POST",
+    headers: { "content-type": "application/json", authorization: "Bearer api-secret" },
+    body: JSON.stringify({ objectKey: "uploads/123e4567-e89b-12d3-a456-426614174000", settings: { focalX: 140, focalY: -5 } })
+  }), env);
+  assert.equal(response.status, 202);
+  assert.equal(storedSettings.focalX, 100);
+  assert.equal(storedSettings.focalY, 0);
+});
+
+test("queue submission marks the job failed after its retry budget is exhausted", async () => {
+  const updates = [];
+  const env = {
+    PROCESSOR_URL: "https://processor.example.test",
+    PROCESSOR_TOKEN: "processor-secret",
+    DB: mockDb((sql, args) => { updates.push({ sql, args }); return { meta: { changes: 1 } }; })
+  };
+  const message = {
+    attempts: 3,
+    body: { jobId: "123e4567-e89b-12d3-a456-426614174000", objectKey: "uploads/test", settings: {} },
+    acked: false,
+    retried: false,
+    ack() { this.acked = true; },
+    retry() { this.retried = true; }
+  };
+  const originalFetch = globalThis.fetch;
+  globalThis.fetch = async () => new Response("processor unavailable", { status: 503 });
+  try {
+    await worker.queue({ messages: [message] }, env);
+    assert.equal(message.acked, true);
+    assert.equal(message.retried, false);
+    assert.match(updates[0].sql, /status='failed'/);
+    assert.equal(updates[0].args[0], "Processor returned HTTP 503");
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
+test("job settings accept only supported clip counts", async () => {
+  let storedSettings;
+  const env = {
+    API_TOKEN: "api-secret",
+    DB: { prepare() { return { bind(...args) { return { run: async () => { storedSettings = JSON.parse(args[2]); return { meta: { changes: 1 } }; } }; } }; } },
+    MEDIA: { head: async () => ({ size: 100 }) },
+    JOBS: { send: async () => {} }
+  };
+  const response = await worker.fetch(new Request("https://api.example.test/api/jobs", {
+    method: "POST",
+    headers: { "content-type": "application/json", authorization: "Bearer api-secret" },
+    body: JSON.stringify({ objectKey: "uploads/123e4567-e89b-12d3-a456-426614174000", settings: { clipCount: 8 } })
+  }), env);
+  assert.equal(response.status, 202);
+  assert.equal(storedSettings.clipCount, 8);
+});

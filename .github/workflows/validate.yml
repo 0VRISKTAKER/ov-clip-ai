@@ -1,0 +1,56 @@
+name: Validate PWA and API
+on:
+  pull_request:
+  push:
+    branches:
+      - main
+      - repair/ov-clip-ai-engine
+      - platform/ov-clip-ai-foundation
+
+concurrency:
+  group: validate-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  syntax:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Check JavaScript syntax
+        run: |
+          node --check app.js
+          node --check transcript.js
+          node --check captions.js
+          node --check formats.js
+          node --test test/*.test.js
+          node --check sw.js
+          node --check worker/src/index.js
+          python -m py_compile processor/app.py
+          python - <<'PY'
+          import ast, pathlib
+          tree = ast.parse(pathlib.Path("processor/app.py").read_text())
+          required = next(ast.literal_eval(node.value) for node in tree.body if isinstance(node, ast.Assign) and any(isinstance(t, ast.Name) and t.id == "REQUIRED_CONFIG" for t in node.targets))
+          example = pathlib.Path("processor/.env.example").read_text()
+          missing = [name for name in required if name + "=" not in example]
+          if missing:
+              raise SystemExit("Missing processor env examples: " + ", ".join(missing))
+          PY
+          (cd processor && python -m unittest discover -v -p 'test_*.py')
+      - name: Test API security and health behavior
+        run: |
+          cd worker
+          npm test
+      - name: Verify required app elements
+        run: |
+          node --input-type=module -e 'import fs from "node:fs"; const html=fs.readFileSync("index.html","utf8"); const app=fs.readFileSync("app.js","utf8"); const ids=["videoInput","videoPreview","createClips","progressArea","clipResults","clipCount","errorBox","engineStatusText","clipLength","clipStyle","clipCountSetting","aspectRatio","focalX","focalY","focalControls"]; const missing=ids.filter(id=>!html.includes("id="+String.fromCharCode(34)+id+String.fromCharCode(34))); const features=[["editable clip trim",app.includes("applyTrim")],["clip SRT export",app.includes("buildSrt")],["format-aware export",app.includes("getExportFormat")],["manual focal point export",app.includes("focalX")&&app.includes("focalY")]]; if(missing.length||features.some(([,ok])=>!ok)){console.error("Missing IDs:",missing.join(", "),"Missing features:",features.filter(([,ok])=>!ok).map(([name])=>name).join(", "));process.exit(1)}'
+
+  processor-image:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build processor container and verify FFmpeg subtitle support
+        run: docker build --tag ov-clip-ai-processor:ci ./processor

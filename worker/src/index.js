@@ -1,0 +1,193 @@
+const MAX_UPLOAD_BYTES = 100 * 1024 * 1024;
+const ID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+const UPLOAD_KEY_RE = /^uploads\/[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+
+function json(data, status = 200, headers = {}) {
+  return new Response(JSON.stringify(data), {
+    status,
+    headers: { "content-type": "application/json; charset=utf-8", "cache-control": "no-store", ...headers }
+  });
+}
+function cors(request, env) {
+  const origin = request.headers.get("Origin") || "";
+  const allowed = (env.APP_ORIGINS || "").split(",").map(x => x.trim()).filter(Boolean);
+  const headers = { "Vary": "Origin" };
+  if (allowed.includes(origin)) {
+    headers["Access-Control-Allow-Origin"] = origin;
+    headers["Access-Control-Allow-Methods"] = "GET,POST,OPTIONS";
+    headers["Access-Control-Allow-Headers"] = "Authorization,Content-Type";
+    headers["Access-Control-Max-Age"] = "86400";
+  }
+  return headers;
+}
+function constantTimeEqual(a, b) {
+  if (typeof a !== "string" || typeof b !== "string" || a.length !== b.length) return false;
+  let mismatch = 0;
+  for (let i = 0; i < a.length; i++) mismatch |= a.charCodeAt(i) ^ b.charCodeAt(i);
+  return mismatch === 0;
+}
+function authorized(request, env) {
+  const expected = env.API_TOKEN;
+  const actual = request.headers.get("Authorization") || "";
+  return !!expected && constantTimeEqual(actual, `Bearer ${expected}`);
+}
+function id() { return crypto.randomUUID(); }
+function safeId(value) { return ID_RE.test(value || ""); }
+function allowedImportUrl(raw, env) {
+  let url;
+  try { url = new URL(raw); } catch { throw new Error("Enter a valid URL."); }
+  if (url.protocol !== "https:" || url.username || url.password || url.port || url.hostname.startsWith("[") || /^\d{1,3}(\.\d{1,3}){3}$/.test(url.hostname)) {
+    throw new Error("Only public HTTPS media URLs are accepted.");
+  }
+  const hosts = (env.IMPORT_HOSTS || "").split(",").map(x => x.trim().toLowerCase()).filter(Boolean);
+  if (!hosts.includes(url.hostname.toLowerCase())) throw new Error("This host is not enabled for direct media import.");
+  return url;
+}
+async function handle(request, env) {
+  const headers = cors(request, env);
+  if (request.method === "OPTIONS") return new Response(null, { status: 204, headers });
+  const url = new URL(request.url);
+  if (url.pathname === "/api/health" && request.method === "GET") {
+    const missingBindings = ["DB", "MEDIA", "JOBS"].filter(key => !env[key]);
+    const missingConfiguration = ["API_TOKEN", "PROCESSOR_URL", "PROCESSOR_TOKEN", "PROCESSOR_CALLBACK_TOKEN"].filter(key => !env[key]);
+    return json({
+      ok: true,
+      service: "OV CLIP AI API",
+      version: "0.1.0",
+      configured: missingBindings.length === 0 && missingConfiguration.length === 0,
+      missingBindings,
+      missingConfiguration,
+      mediaProcessorConfigured: !!env.PROCESSOR_URL
+    }, 200, headers);
+  }
+  const callbackMatch = url.pathname.match(/^\/internal\/jobs\/([0-9a-f-]{36})\/complete$/i);
+  if (callbackMatch && request.method === "POST") {
+    if (!env.PROCESSOR_CALLBACK_TOKEN || !constantTimeEqual(request.headers.get("Authorization") || "", "Bearer " + env.PROCESSOR_CALLBACK_TOKEN)) return json({ error: "Unauthorized processor callback." }, 401, headers);
+    if (!env.DB) return json({ error: "Database is not configured." }, 503, headers);
+    let body;
+    try { body = await request.json(); } catch { return json({ error: "Expected JSON body." }, 400, headers); }
+    if (!body || typeof body !== "object" || Array.isArray(body)) return json({ error: "Expected a JSON object." }, 400, headers);
+    const status = ["processing", "complete", "failed"].includes(body.status) ? body.status : null;
+    if (!status) return json({ error: "Invalid job status." }, 422, headers);
+    const result = status === "complete" && body.result && Array.isArray(body.result.clips) ? JSON.stringify(body.result) : null;
+    if (status === "complete" && !result) return json({ error: "Completed jobs must include clip results." }, 422, headers);
+    const progress = status === "complete" ? 100 : status === "failed" ? 0 : Math.max(0, Math.min(99, Number(body.progress) || 0));
+    const changed = await env.DB.prepare("UPDATE jobs SET status=?, progress=?, stage=?, result_json=COALESCE(?, result_json), error=?, updated_at=CURRENT_TIMESTAMP WHERE id=? AND status NOT IN ('complete','failed','cancelled','blocked')").bind(status, progress, String(body.stage || status).slice(0, 80), result, status === "failed" ? String(body.error || "Processing failed").slice(0, 1000) : null, callbackMatch[1]).run();
+    if (!changed.meta?.changes) return json({ error: "Job not found." }, 404, headers);
+    return json({ ok: true }, 200, headers);
+  }
+  if (!authorized(request, env)) return json({ error: "Unauthorized. Configure your private API token." }, 401, headers);
+  if (url.pathname === "/api/uploads" && request.method === "POST") {
+    if (!env.MEDIA) return json({ error: "Media storage is not configured." }, 503, headers);
+    const type = request.headers.get("Content-Type") || "";
+    const length = Number(request.headers.get("Content-Length") || 0);
+    if (!type.toLowerCase().startsWith("video/")) return json({ error: "Upload must be a video file." }, 415, headers);
+    if (!length || length > MAX_UPLOAD_BYTES) return json({ error: "Video must be under 100 MB for this upload endpoint." }, 413, headers);
+    const objectId = id();
+    const objectKey = `uploads/${objectId}`;
+    await env.MEDIA.put(objectKey, request.body, { httpMetadata: { contentType: type } });
+    return json({ uploadId: objectId, objectKey, bytes: length }, 201, headers);
+  }
+
+  if (url.pathname === "/api/imports/direct" && request.method === "POST") {
+    let body;
+    try { body = await request.json(); } catch { return json({ error: "Expected JSON body." }, 400, headers); }
+    if (!body || typeof body !== "object" || Array.isArray(body)) return json({ error: "Expected a JSON object." }, 400, headers);
+    let source;
+    try { source = allowedImportUrl(body.url, env); } catch (e) { return json({ error: e.message }, 422, headers); }
+    if (!env.MEDIA) return json({ error: "Media storage is not configured." }, 503, headers);
+    let response;
+    try { response = await fetch(source.href, { redirect: "manual", headers: { "User-Agent": "OV-CLIP-AI/0.1 media importer" } }); }
+    catch { return json({ error: "The source could not be reached." }, 502, headers); }
+    if (response.status >= 300 && response.status < 400) return json({ error: "Redirects are not accepted for security. Use the final direct media URL." }, 422, headers);
+    if (!response.ok) return json({ error: `Source returned HTTP ${response.status}.` }, 502, headers);
+    const type = (response.headers.get("Content-Type") || "").split(";")[0].toLowerCase();
+    const size = Number(response.headers.get("Content-Length") || 0);
+    if (!type.startsWith("video/")) return json({ error: "URL did not return a video content type." }, 415, headers);
+    if (!size || size > MAX_UPLOAD_BYTES) return json({ error: "Direct imports must declare a size under 100 MB." }, 413, headers);
+    const objectId = id(), objectKey = `uploads/${objectId}`;
+    await env.MEDIA.put(objectKey, response.body, { httpMetadata: { contentType: type } });
+    return json({ uploadId: objectId, objectKey, bytes: size, sourceHost: source.hostname }, 201, headers);
+  }
+
+  if (url.pathname === "/api/jobs" && request.method === "POST") {
+    if (!env.DB || !env.MEDIA || !env.JOBS) return json({ error: "Job processing is not fully configured. D1, R2 and Queue bindings are required." }, 503, headers);
+    let body;
+    try { body = await request.json(); } catch { return json({ error: "Expected JSON body." }, 400, headers); }
+    if (!body || typeof body !== "object" || Array.isArray(body)) return json({ error: "Expected a JSON object." }, 400, headers);
+    const objectKey = String(body.objectKey || "");
+    if (!UPLOAD_KEY_RE.test(objectKey)) return json({ error: "A valid uploaded media object ID is required." }, 422, headers);
+    const object = await env.MEDIA.head(objectKey);
+    if (!object) return json({ error: "Uploaded media was not found." }, 404, headers);
+    const jobId = id();
+    const settings = {
+      clipLength: [15, 30, 45, 60, 90].includes(Number(body.settings?.clipLength)) ? Number(body.settings.clipLength) : 60,
+      clipCount: [3, 5, 8].includes(Number(body.settings?.clipCount)) ? Number(body.settings.clipCount) : 5,
+      aspectRatio: ["9:16", "1:1", "16:9"].includes(body.settings?.aspectRatio) ? body.settings.aspectRatio : "9:16",
+      focalX: Number.isFinite(Number(body.settings?.focalX)) ? Math.max(0, Math.min(100, Number(body.settings.focalX))) : 50,
+      focalY: Number.isFinite(Number(body.settings?.focalY)) ? Math.max(0, Math.min(100, Number(body.settings.focalY))) : 50,
+      language: String(body.settings?.language || "auto").slice(0, 12),
+      momentTypes: Array.isArray(body.settings?.momentTypes) ? body.settings.momentTypes.slice(0, 8).map(x => String(x).slice(0, 24)) : ["best-overall"]
+    };
+    await env.DB.prepare("INSERT INTO jobs (id, object_key, status, settings_json, created_at, updated_at) VALUES (?, ?, 'queued', ?, datetime('now'), datetime('now'))").bind(jobId, objectKey, JSON.stringify(settings)).run();
+    await env.JOBS.send({ jobId, objectKey, settings });
+    return json({ jobId, status: "queued" }, 202, headers);
+  }
+
+  const match = url.pathname.match(/^\/api\/jobs\/([0-9a-f-]{36})$/i);
+  if (match && request.method === "GET") {
+    if (!env.DB) return json({ error: "Database is not configured." }, 503, headers);
+    const jobId = match[1];
+    const row = await env.DB.prepare("SELECT id, status, progress, stage, result_json, error, created_at, updated_at FROM jobs WHERE id = ?").bind(jobId).first();
+    if (!row) return json({ error: "Job not found." }, 404, headers);
+    return json({ ...row, result: row.result_json ? JSON.parse(row.result_json) : null }, 200, headers);
+  }
+  const clipMatch = url.pathname.match(/^\/api\/jobs\/([0-9a-f-]{36})\/clips\/(\d+)$/i);
+  if (clipMatch && request.method === "GET") {
+    if (!env.DB || !env.MEDIA) return json({ error: "Clip storage is not configured." }, 503, headers);
+    const row = await env.DB.prepare("SELECT result_json, status FROM jobs WHERE id = ?").bind(clipMatch[1]).first();
+    if (!row || row.status !== "complete" || !row.result_json) return json({ error: "Clip is not ready." }, 404, headers);
+    const result = JSON.parse(row.result_json);
+    const clip = result.clips?.[Number(clipMatch[2])];
+    if (!clip?.objectKey || !clip.objectKey.startsWith("outputs/" + clipMatch[1] + "/")) return json({ error: "Clip not found." }, 404, headers);
+    const object = await env.MEDIA.get(clip.objectKey);
+    if (!object) return json({ error: "Rendered clip is missing from storage." }, 404, headers);
+    return new Response(object.body, { status: 200, headers: { ...headers, "Content-Type": "video/mp4", "Content-Length": String(object.size), "Content-Disposition": "attachment; filename=\"ov-clip-" + (Number(clipMatch[2])+1) + ".mp4\"", "Cache-Control": "private, no-store" } });
+  }
+  return json({ error: "Not found." }, 404, headers);
+}
+
+export default {
+  fetch: handle,
+  async queue(batch, env) {
+    for (const message of batch.messages) {
+      const job = message.body;
+      if (!env.PROCESSOR_URL || !env.PROCESSOR_TOKEN) {
+        await env.DB.prepare("UPDATE jobs SET status='blocked', stage='processor-not-configured', error=?, updated_at=datetime('now') WHERE id=?").bind("The media processing service is not connected yet.", job.jobId).run();
+        message.ack();
+        continue;
+      }
+      try {
+        const result = await fetch(env.PROCESSOR_URL.replace(/\/$/, "") + "/jobs", {
+          method: "POST",
+          headers: { "content-type": "application/json", "authorization": `Bearer ${env.PROCESSOR_TOKEN}` },
+          body: JSON.stringify(job)
+        });
+        if (!result.ok) throw new Error(`Processor returned HTTP ${result.status}`);
+        // The processor can finish quickly and send its callback before this queue
+        // consumer resumes. Never overwrite a terminal callback state with processing.
+        await env.DB.prepare("UPDATE jobs SET status=CASE WHEN status IN ('queued','retrying') THEN 'processing' ELSE status END, stage=CASE WHEN status IN ('queued','retrying') THEN 'submitted-to-processor' ELSE stage END, updated_at=datetime('now') WHERE id=?").bind(job.jobId).run();
+        message.ack();
+      } catch (error) {
+        const detail = String(error.message || error).slice(0, 500);
+        if (Number(message.attempts || 0) >= 3) {
+          await env.DB.prepare("UPDATE jobs SET status='failed', stage='processor-submit-failed', error=?, updated_at=datetime('now') WHERE id=? AND status NOT IN ('complete','failed','cancelled','blocked')").bind(detail, job.jobId).run();
+          message.ack();
+        } else {
+          await env.DB.prepare("UPDATE jobs SET status='retrying', stage='processor-submit-retry', error=?, updated_at=datetime('now') WHERE id=? AND status NOT IN ('complete','failed','cancelled','blocked')").bind(detail, job.jobId).run();
+          message.retry();
+        }
+      }
+    }
+  }
+};
