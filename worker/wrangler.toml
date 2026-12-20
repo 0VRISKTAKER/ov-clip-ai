@@ -4,7 +4,7 @@ compatibility_date = "2026-12-19"
 
 [vars]
 APP_ORIGINS = "https://0vrisktaker.github.io,https://ov-clip-ai.oovarious.workers.dev"
-IMPORT_HOSTS = ""
+IMPORT_HOSTS = "cdn.discordapp.com,files.catbox.moe,dl.dropboxusercontent.com,storage.googleapis.com,media.githubusercontent.com,*.cloudfront.net,*.r2.dev"
 PROCESSOR_URL = "https://ov-clip-ai-processor.onrender.com"
 # Set API_TOKEN, PROCESSOR_TOKEN and PROCESSOR_CALLBACK_TOKEN as Worker secrets.
 
