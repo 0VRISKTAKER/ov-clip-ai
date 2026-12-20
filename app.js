@@ -39,7 +39,7 @@ function waitForPreviewMetadata(timeout=30000){
 function setSourceFile(f){
  if(!f)return false;clearError();
  if(!f.type.startsWith("video/")){error("That link did not return a video file. Use a direct MP4 or MOV file URL.");return false}
- if(f.size>200*1024*1024){error("This file is over 200 MB. For iPhone stability, try a shorter or smaller video.");return false}
+ if(f.size>5*1024*1024*1024*1024){error("This video exceeds the 5 TB storage limit.");return false}
  if(state.url)URL.revokeObjectURL(state.url);
  state.file=f;state.url=URL.createObjectURL(f);state.clips=[];state.duration=0;ui.results.replaceChildren();ui.empty.classList.remove("hidden");ui.count.textContent="0 clips";
  ui.preview.src=state.url;ui.previewWrap.classList.remove("hidden");
@@ -174,7 +174,7 @@ ui.create.addEventListener("click",async()=>{
  if(state.busy)return;clearError();
  if(!state.file){const link=$("videoUrl").value.trim();if(!link)return error("Choose a video file first. Cloud processing currently accepts uploaded video files.");const loaded=await loadVideoLink();if(!loaded)return}
  if(!state.file)return error("Choose a video file first.");
- if(state.file.size>100*1024*1024)return error("Cloud uploads are currently limited to 100 MB. Choose a smaller video.");
+ if(state.file.size>5*1024*1024*1024*1024)return error("This video exceeds the 5 TB storage limit.");
  if(!Number.isFinite(state.duration)||state.duration<=0){try{await waitForPreviewMetadata()}catch(e){return error(e.message||String(e))}}
  if(!Number.isFinite(state.duration)||state.duration<=0)return error("Safari could not read the video duration.");
  busy(true);state.clips=[];state.cloudJobId=null;render();
@@ -182,8 +182,18 @@ ui.create.addEventListener("click",async()=>{
   progress(3,"Connecting to OV CLIP AI…","Authenticating with your private cloud workspace.");
   const token=getApiToken();if(!token)throw Error("Enter your API token to continue.");
   progress(8,"Uploading video…","Securely transferring your source video to cloud storage.");
-  const upload=await api("/api/uploads",{method:"POST",headers:{"Content-Type":state.file.type||"video/mp4"},body:state.file});
-  progress(18,"Starting AI processing…","Creating a cloud job and sending it to the media processor.");
+  const partSize=16*1024*1024,totalParts=Math.ceil(state.file.size/partSize);
+  if(totalParts>10000)throw Error("This video exceeds the multipart upload part limit.");
+  const upload=await api("/api/uploads/multipart",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({size:state.file.size,contentType:state.file.type||"video/mp4"})});
+  const parts=[];
+  for(let partNumber=1;partNumber<=totalParts;partNumber++){
+   const start=(partNumber-1)*partSize,end=Math.min(state.file.size,start+partSize),chunk=state.file.slice(start,end);
+   const result=await api("/api/uploads/"+upload.objectId+"/parts/"+partNumber+"?uploadId="+encodeURIComponent(upload.uploadId),{method:"PUT",headers:{"Content-Type":"application/octet-stream"},body:chunk});
+   parts.push(result);
+   progress(8+(end/state.file.size)*10,"Uploading video…",Math.round(end/state.file.size*100)+"% transferred · "+partNumber+"/"+totalParts+" parts");
+  }
+  await api("/api/uploads/"+upload.objectId+"/complete",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({uploadId:upload.uploadId,parts})});
+  progress(18,"Starting AI processing…","Upload complete. Creating a cloud job and sending it to the media processor.");
   const created=await api("/api/jobs",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({objectKey:upload.objectKey,settings:{clipLength:Number($("clipLength").value),clipCount:Number($("clipCountSetting").value),aspectRatio:$("aspectRatio").value,focalX:Number($("focalX").value),focalY:Number($("focalY").value),language:"auto",momentTypes:[$("clipStyle").value]}})});
   state.cloudJobId=created.jobId;
   let job=null;
