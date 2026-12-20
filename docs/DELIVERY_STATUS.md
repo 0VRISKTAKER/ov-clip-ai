@@ -14,10 +14,10 @@ Updated: 2026-12-19
 | Local aspect-ratio export | PWA supports vertical 9:16, square 1:1 and landscape 16:9 FFmpeg presets |
 | Manual focal-point reframing | PWA and processor accept horizontal/vertical focal-point controls for vertical and square crops; no automatic face tracking |
 | Cloud clip rendering audio | FFmpeg loudness normalization is now applied before AAC encoding; end-to-end output still unverified |
-| Direct video-file URL intake | Browser path is limited by CORS; cloud direct import is allowlist-only |
-| YouTube/Twitch/Kick authenticated imports | Not implemented |
-| Cloud API and job orchestration | Worker source and D1 schema exist; Cloudflare resources and deployment are not configured |
-| Secure end-user authentication | Not implemented; API currently uses a shared prototype token boundary |
+| Direct video-file URL intake | App now routes link imports to the backend; direct-file hosts still require `IMPORT_HOSTS` allowlisting and real testing |
+| YouTube/Twitch/Kick authenticated imports | Not implemented; official creator-authorized source adapters are still required |
+| Cloud API and job orchestration | Worker source is connected to D1/R2/Queue; latest guest-session changes require Worker deployment and a real end-to-end test |
+| Secure end-user authentication | Automatic guest-session implementation added on feature branch; 30-day session tokens, per-session upload/job ownership and a 5-job daily guest limit; deployment and security testing pending |
 | CPU FFmpeg + Whisper processor | Render service is deployed and its /health endpoint returns HTTP 200; storage credentials, callback configuration and real job execution are not configured or end-to-end tested |
 | Multimodal moment analysis | Not implemented; current ranking combines transcript heuristics with coarse scene-change counts only |
 | Timeline editor | Not implemented |
