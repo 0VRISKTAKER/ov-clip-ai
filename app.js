@@ -39,7 +39,7 @@ function waitForPreviewMetadata(timeout=30000){
 function setSourceFile(f){
  if(!f)return false;clearError();
  if(!f.type.startsWith("video/")){error("That link did not return a video file. Use a direct MP4 or MOV file URL.");return false}
- if(f.size>5*1024*1024*1024*1024){error("This video exceeds the 5 TB storage limit.");return false}
+ if(f.size>150*1024*1024*1024){error("This video exceeds the 150 GiB upload limit.");return false}
  if(state.url)URL.revokeObjectURL(state.url);
  state.file=f;state.url=URL.createObjectURL(f);state.clips=[];state.duration=0;ui.results.replaceChildren();ui.empty.classList.remove("hidden");ui.count.textContent="0 clips";
  ui.preview.src=state.url;ui.previewWrap.classList.remove("hidden");
@@ -174,7 +174,7 @@ ui.create.addEventListener("click",async()=>{
  if(state.busy)return;clearError();
  if(!state.file){const link=$("videoUrl").value.trim();if(!link)return error("Choose a video file first. Cloud processing currently accepts uploaded video files.");const loaded=await loadVideoLink();if(!loaded)return}
  if(!state.file)return error("Choose a video file first.");
- if(state.file.size>5*1024*1024*1024*1024)return error("This video exceeds the 5 TB storage limit.");
+ if(state.file.size>150*1024*1024*1024)return error("This video exceeds the 5 TB storage limit.");
  if(!Number.isFinite(state.duration)||state.duration<=0){try{await waitForPreviewMetadata()}catch(e){return error(e.message||String(e))}}
  if(!Number.isFinite(state.duration)||state.duration<=0)return error("Safari could not read the video duration.");
  busy(true);state.clips=[];state.cloudJobId=null;render();
@@ -188,7 +188,12 @@ ui.create.addEventListener("click",async()=>{
   const parts=[];
   for(let partNumber=1;partNumber<=totalParts;partNumber++){
    const start=(partNumber-1)*partSize,end=Math.min(state.file.size,start+partSize),chunk=state.file.slice(start,end);
-   const result=await api("/api/uploads/"+upload.objectId+"/parts/"+partNumber+"?uploadId="+encodeURIComponent(upload.uploadId),{method:"PUT",headers:{"Content-Type":"application/octet-stream"},body:chunk});
+   let result=null,lastUploadError=null;
+   for(let attempt=0;attempt<3&&!result;attempt++){
+    try{result=await api("/api/uploads/"+upload.objectId+"/parts/"+partNumber+"?uploadId="+encodeURIComponent(upload.uploadId),{method:"PUT",headers:{"Content-Type":"application/octet-stream"},body:chunk})}
+    catch(uploadError){lastUploadError=uploadError;if(attempt<2)await new Promise(resolve=>setTimeout(resolve,700*(attempt+1)))}
+   }
+   if(!result)throw Error("Upload part "+partNumber+" failed after 3 attempts: "+(lastUploadError?.message||"network error"));
    parts.push(result);
    progress(8+(end/state.file.size)*10,"Uploading video…",Math.round(end/state.file.size*100)+"% transferred · "+partNumber+"/"+totalParts+" parts");
   }
