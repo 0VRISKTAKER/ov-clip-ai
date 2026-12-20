@@ -183,14 +183,55 @@ async function handle(request, env) {
     catch { return json({ error: "The source could not be reached." }, 502, headers); }
     if (response.status >= 300 && response.status < 400) return json({ error: "Redirects are not accepted for security. Use the final direct media URL." }, 422, headers);
     if (!response.ok) return json({ error: `Source returned HTTP ${response.status}.` }, 502, headers);
-    const type = (response.headers.get("Content-Type") || "").split(";")[0].toLowerCase();
-    const size = Number(response.headers.get("Content-Length") || 0);
-    if (!type.startsWith("video/")) return json({ error: "URL did not return a video content type." }, 415, headers);
-    if (!size || size > MAX_UPLOAD_BYTES) return json({ error: "Direct imports must declare a size no greater than 150 GiB." }, 413, headers);
+    const suppliedType = (response.headers.get("Content-Type") || "").split(";")[0].toLowerCase();
+    const extension = source.pathname.match(/\.(mp4|mov|webm|m4v)$/i)?.[1]?.toLowerCase();
+    const type = suppliedType.startsWith("video/") ? suppliedType : ({ mp4: "video/mp4", mov: "video/quicktime", webm: "video/webm", m4v: "video/x-m4v" }[extension] || "");
+    if (!type) return json({ error: "URL did not return a recognized video file." }, 415, headers);
+    const declaredSize = Number(response.headers.get("Content-Length") || 0);
+    if (declaredSize > MAX_UPLOAD_BYTES) return json({ error: "Direct import exceeds the 150 GiB limit." }, 413, headers);
+    if (!response.body) return json({ error: "The source returned an empty media stream." }, 502, headers);
     const objectId = id(), objectKey = `uploads/${objectId}`;
-    await env.MEDIA.put(objectKey, response.body, { httpMetadata: { contentType: type } });
-    if (!auth.admin) await env.DB.prepare("INSERT INTO upload_sessions (object_id, session_hash, upload_id, size, completed, created_at) VALUES (?, ?, ?, ?, 1, datetime('now'))").bind(objectId, auth.sessionHash, objectId, size).run();
-    return json({ uploadId: objectId, objectKey, bytes: size, sourceHost: source.hostname }, 201, headers);
+    const upload = await env.MEDIA.createMultipartUpload(objectKey, { httpMetadata: { contentType: type } });
+    const parts = [];
+    const partSize = 32 * 1024 * 1024;
+    let pending = new Uint8Array(0), total = 0, partNumber = 1;
+    try {
+      const reader = response.body.getReader();
+      while (true) {
+        const { value, done } = await reader.read();
+        if (done) break;
+        total += value.byteLength;
+        if (total > MAX_UPLOAD_BYTES || (declaredSize && total > declaredSize)) throw new Error("The source exceeded its declared or maximum size.");
+        let offset = 0;
+        while (offset < value.length) {
+          const take = Math.min(partSize - pending.length, value.length - offset);
+          const next = new Uint8Array(pending.length + take);
+          next.set(pending);
+          next.set(value.subarray(offset, offset + take), pending.length);
+          pending = next;
+          offset += take;
+          if (pending.length === partSize) {
+            if (partNumber > MAX_MULTIPART_PARTS) throw new Error("The source exceeds the multipart part limit.");
+            const part = await upload.uploadPart(partNumber).upload(pending);
+            parts.push({ partNumber: part.partNumber, etag: part.etag });
+            partNumber++;
+            pending = new Uint8Array(0);
+          }
+        }
+      }
+      if (pending.length) {
+        if (partNumber > MAX_MULTIPART_PARTS) throw new Error("The source exceeds the multipart part limit.");
+        const part = await upload.uploadPart(partNumber).upload(pending);
+        parts.push({ partNumber: part.partNumber, etag: part.etag });
+      }
+      if (!parts.length || (declaredSize && total !== declaredSize)) throw new Error("The source stream was empty or incomplete.");
+      await upload.complete(parts);
+    } catch (e) {
+      try { await upload.abort(); } catch {}
+      return json({ error: `Video import failed: ${String(e.message || e).slice(0, 300)}` }, 502, headers);
+    }
+    if (!auth.admin) await env.DB.prepare("INSERT INTO upload_sessions (object_id, session_hash, upload_id, size, completed, created_at) VALUES (?, ?, ?, ?, 1, datetime('now'))").bind(objectId, auth.sessionHash, objectId, total).run();
+    return json({ uploadId: objectId, objectKey, bytes: total, sourceHost: source.hostname }, 201, headers);
   }
 
   if (url.pathname === "/api/jobs" && request.method === "POST") {
