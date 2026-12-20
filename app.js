@@ -83,7 +83,7 @@ async function loadVideoLink(){
   return true;
  }catch(e){
   const host=new URL(raw).hostname.toLowerCase();
-  const platform=/(^|\\.)((youtube\\.com)|(youtu\\.be)|(twitch\\.tv)|(kick\\.com)|(tiktok\\.com)|(instagram\\.com))$/i.test(host);
+  const platform=/(^|\.)((youtube\.com)|(youtu\.be)|(twitch\.tv)|(kick\.com)|(tiktok\.com)|(instagram\.com))$/i.test(host);
   error(platform
    ?"This platform link needs an official creator-authorized connection. OV CLIP AI does not yet have that provider connected; it will not bypass platform access controls. For now, use an authorized direct MP4/MOV file link or upload the video."
    :"Link import failed: "+(e.message||e)+". This source must be a public HTTPS video file on a server-enabled host.");
