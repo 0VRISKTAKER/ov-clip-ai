@@ -1,4 +1,6 @@
-const MAX_UPLOAD_BYTES = 100 * 1024 * 1024;
+const MAX_UPLOAD_BYTES = 150 * 1024 * 1024 * 1024;
+const MAX_SINGLE_UPLOAD_BYTES = 100 * 1024 * 1024;
+const MAX_MULTIPART_PARTS = 10000;
 const ID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 const UPLOAD_KEY_RE = /^uploads\/[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 
@@ -14,7 +16,7 @@ function cors(request, env) {
   const headers = { "Vary": "Origin" };
   if (allowed.includes(origin)) {
     headers["Access-Control-Allow-Origin"] = origin;
-    headers["Access-Control-Allow-Methods"] = "GET,POST,OPTIONS";
+    headers["Access-Control-Allow-Methods"] = "GET,POST,PUT,OPTIONS";
     headers["Access-Control-Allow-Headers"] = "Authorization,Content-Type";
     headers["Access-Control-Max-Age"] = "86400";
   }
@@ -82,11 +84,45 @@ async function handle(request, env) {
     const type = request.headers.get("Content-Type") || "";
     const length = Number(request.headers.get("Content-Length") || 0);
     if (!type.toLowerCase().startsWith("video/")) return json({ error: "Upload must be a video file." }, 415, headers);
-    if (!length || length > MAX_UPLOAD_BYTES) return json({ error: "Video must be under 100 MB for this upload endpoint." }, 413, headers);
+    if (!length || length > MAX_SINGLE_UPLOAD_BYTES) return json({ error: "Use multipart upload for videos over 100 MB." }, 413, headers);
     const objectId = id();
     const objectKey = `uploads/${objectId}`;
     await env.MEDIA.put(objectKey, request.body, { httpMetadata: { contentType: type } });
     return json({ uploadId: objectId, objectKey, bytes: length }, 201, headers);
+  }
+
+  // Each part is sent as a separate small request, avoiding the Worker body-size ceiling.
+  if (url.pathname === "/api/uploads/multipart" && request.method === "POST") {
+    if (!env.MEDIA) return json({ error: "Media storage is not configured." }, 503, headers);
+    let body;
+    try { body = await request.json(); } catch { return json({ error: "Expected upload metadata." }, 400, headers); }
+    const size = Number(body.size), type = String(body.contentType || "");
+    if (!type.toLowerCase().startsWith("video/")) return json({ error: "Upload must be a video file." }, 415, headers);
+    if (!Number.isSafeInteger(size) || size <= 0 || size > MAX_UPLOAD_BYTES) return json({ error: "Video exceeds the 150 GiB upload limit." }, 413, headers);
+    const objectId = id(), objectKey = `uploads/${objectId}`;
+    const upload = await env.MEDIA.createMultipartUpload(objectKey, { httpMetadata: { contentType: type } });
+    return json({ objectId, objectKey, uploadId: upload.uploadId, size }, 201, headers);
+  }
+  const partMatch = url.pathname.match(/^\/api\/uploads\/([0-9a-f-]{36})\/parts\/(\d+)$/i);
+  if (partMatch && request.method === "PUT") {
+    if (!env.MEDIA) return json({ error: "Media storage is not configured." }, 503, headers);
+    const partNumber = Number(partMatch[2]), uploadId = url.searchParams.get("uploadId") || "";
+    const objectKey = `uploads/${partMatch[1]}`;
+    if (!uploadId || !Number.isInteger(partNumber) || partNumber < 1 || partNumber > MAX_MULTIPART_PARTS) return json({ error: "Invalid multipart upload part." }, 400, headers);
+    const part = await env.MEDIA.resumeMultipartUpload(objectKey, uploadId).uploadPart(partNumber).upload(request.body);
+    return json({ partNumber: part.partNumber, etag: part.etag }, 200, headers);
+  }
+  const completeMatch = url.pathname.match(/^\/api\/uploads\/([0-9a-f-]{36})\/complete$/i);
+  if (completeMatch && request.method === "POST") {
+    if (!env.MEDIA) return json({ error: "Media storage is not configured." }, 503, headers);
+    let body;
+    try { body = await request.json(); } catch { return json({ error: "Expected multipart completion details." }, 400, headers); }
+    if (!body.uploadId || !Array.isArray(body.parts) || !body.parts.length || body.parts.length > MAX_MULTIPART_PARTS) return json({ error: "Invalid multipart completion details." }, 400, headers);
+    const parts = body.parts.map((part, index) => ({ partNumber: Number(part.partNumber), etag: String(part.etag || "") }));
+    if (parts.some((part, index) => !Number.isInteger(part.partNumber) || part.partNumber !== index + 1 || !part.etag)) return json({ error: "Upload parts are incomplete or out of order." }, 400, headers);
+    const objectKey = `uploads/${completeMatch[1]}`;
+    const completed = await env.MEDIA.resumeMultipartUpload(objectKey, body.uploadId).complete(parts);
+    return json({ objectKey, bytes: completed.size || null, uploaded: true }, 200, headers);
   }
 
   if (url.pathname === "/api/imports/direct" && request.method === "POST") {
