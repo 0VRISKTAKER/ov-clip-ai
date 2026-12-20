@@ -329,9 +329,10 @@ async function handle(request, env) {
     if (!clip || !Number.isInteger(clipIndex) || clipIndex < 0 || clipIndex >= 10) return json({ error: "Clip not found." }, 404, headers);
     let body;
     try { body = await request.json(); } catch { return json({ error: "Expected trim settings." }, 400, headers); }
+    if (!body || typeof body !== "object" || Array.isArray(body)) return json({ error: "Expected trim settings." }, 400, headers);
     const start = Number(body.start), end = Number(body.end), duration = Number(result.sourceDuration);
     if (!Number.isFinite(start) || !Number.isFinite(end) || start < 0 || end > duration || end - start < 3) return json({ error: "Trim must stay inside the source and be at least 3 seconds." }, 422, headers);
-    const processor = await fetch(env.PROCESSOR_URL.replace(/\\/$/, "") + "/jobs/" + jobId + "/clips/" + clipIndex + "/render", {
+    const processor = await fetch(env.PROCESSOR_URL.replace(/\/$/, "") + "/jobs/" + jobId + "/clips/" + clipIndex + "/render", {
       method: "POST",
       headers: { "content-type": "application/json", "authorization": "Bearer " + env.PROCESSOR_TOKEN },
       body: JSON.stringify({ jobId, objectKey: row.object_key, clipIndex, start, end, settings: JSON.parse(row.settings_json) })
