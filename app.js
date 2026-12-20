@@ -222,7 +222,7 @@ ui.create.addEventListener("click",async()=>{
   }
   if(!objectKey)throw Error("The source video was not imported.");
   progress(18,"Starting AI processing…","Source ready. Creating a cloud job and sending it to the media processor.");
-  const created=await api("/api/jobs",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({objectKey,settings:{clipLength:Number($("clipLength").value),clipCount:Number($("clipCountSetting").value),aspectRatio:$("aspectRatio").value,focalX:Number($("focalX").value),focalY:Number($("focalY").value),language:"auto",momentTypes:[$("clipStyle").value]}})});
+  const created=await api("/api/jobs",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({objectKey,settings:{clipLength:Number($("clipLength").value),clipCount:Number($("clipCountSetting").value),aspectRatio:$("aspectRatio").value,focalX:Number($("focalX").value),focalY:Number($("focalY").value),language:"auto",momentTypes:[$("clipStyle").value],captionStyle:$("captionStyle").value,captionPosition:$("captionPosition").value}})});
   state.cloudJobId=created.jobId;
   let job=null;
   for(let attempt=0;attempt<800;attempt++){
