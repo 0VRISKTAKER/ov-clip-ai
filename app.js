@@ -3,7 +3,10 @@ import { buildSrt } from "./captions.js";
 import { getExportFormat } from "./formats.js";
 const $ = id => document.getElementById(id);
 const ui = {file:$("videoInput"),name:$("fileName"),preview:$("videoPreview"),previewWrap:$("videoPreviewWrap"),create:$("createClips"),progress:$("progressArea"),bar:$("progressBar"),pct:$("progressPercent"),title:$("progressText"),detail:$("progressDetail"),error:$("errorBox"),status:$("engineStatusText"),results:$("clipResults"),empty:$("emptyState"),count:$("clipCount")};
-const state={file:null,url:null,duration:0,ffmpeg:null,asr:null,clips:[],transcript:[],busy:false,inputName:"source.mp4"};
+const state={file:null,url:null,duration:0,ffmpeg:null,asr:null,clips:[],transcript:[],busy:false,inputName:"source.mp4",apiToken:null,cloudJobId:null};
+const API_BASE="https://ov-clip-ai-api.oovarious.workers.dev";
+function getApiToken(){if(state.apiToken)return state.apiToken;let token=localStorage.getItem("ov-clip-ai-api-token")||"";if(!token){token=window.prompt("Enter your private OV CLIP AI API_TOKEN from Cloudflare. It stays on this device and is never included in the video.");if(!token)return null;token=token.trim();if(!token)return null;localStorage.setItem("ov-clip-ai-api-token",token)}state.apiToken=token;return token}
+async function api(path,options={}){const token=getApiToken();if(!token)throw Error("A private API token is required. Enter your Cloudflare API_TOKEN to continue.");const response=await fetch(API_BASE+path,{...options,headers:{...(options.headers||{}),Authorization:"Bearer "+token}});let data;try{data=await response.json()}catch{throw Error("The cloud API returned an unreadable response (HTTP "+response.status+").")}if(!response.ok)throw Error(data.error||("Cloud API error "+response.status));return data}
 const fmt=n=>{n=Math.max(0,Math.floor(n||0));return Math.floor(n/60)+":"+String(n%60).padStart(2,"0")};
 function progress(p,t,d){ui.progress.classList.remove("hidden");ui.bar.style.width=p+"%";ui.pct.textContent=Math.round(p)+"%";ui.title.textContent=t;ui.detail.textContent=d}
 function error(s){ui.error.textContent=s;ui.error.classList.remove("hidden")}
@@ -155,40 +158,51 @@ function render(){
 async function exportClip(c,button){
  if(state.busy)return;busy(true);button.disabled=true;clearError();
  try{
-  const ff=await getFFmpeg(),out="ov-clip-"+Math.floor(c.start)+"-"+Date.now()+".mp4";
-  progress(76,"Rendering vertical MP4…","Center-cropping to 9:16. This can take time on iPhone.");
-  const {vf}=getExportFormat($("aspectRatio").value,Number($("focalX").value),Number($("focalY").value));
-  await ff.exec(["-ss",String(c.start),"-i",state.inputName,"-t",String(c.end-c.start),"-vf",vf,"-c:v","libx264","-preset","ultrafast","-crf","27","-c:a","aac","-b:a","128k","-movflags","+faststart",out]);
-  const data=await ff.readFile(out),blob=new Blob([data.buffer],{type:"video/mp4"}),url=URL.createObjectURL(blob),a=document.createElement("a");
-  a.href=url;a.download=out;a.click();setTimeout(()=>URL.revokeObjectURL(url),60000);await ff.deleteFile(out);
-  progress(100,"Export ready","MP4 download started. On iPhone, open the download and use Share → Save Video.");
- }catch(e){error("Export failed: "+(e.message||e)+". Try a shorter source or clip.");}
+  if(!state.cloudJobId)throw Error("This clip is not attached to a cloud processing job.");
+  progress(92,"Downloading finished clip…","Retrieving the rendered MP4 from secure cloud storage.");
+  const response=await api("/api/jobs/"+state.cloudJobId+"/clips/"+c.cloudIndex);
+  const blob=await response.blob(),url=URL.createObjectURL(blob),a=document.createElement("a");
+  a.href=url;a.download="ov-clip-"+(c.cloudIndex+1)+".mp4";a.click();setTimeout(()=>URL.revokeObjectURL(url),60000);
+  progress(100,"Clip downloaded","On iPhone, open the download and use Share → Save Video.");
+ }catch(e){error("Download failed: "+(e.message||e));}
  finally{busy(false);button.disabled=false}
 }
+
 ui.create.addEventListener("click",async()=>{
  if(state.busy)return;clearError();
- if(!state.file){
-  const link=$("videoUrl").value.trim();
-  if(!link)return error("Choose a video file or paste a direct video-file URL.");
-  busy(true);
-  const loaded=await loadVideoLink();if(!loaded){busy(false);return}
- } else if(!Number.isFinite(state.duration)||state.duration<=0){
-  try{await waitForPreviewMetadata()}catch(e){error(e.message||String(e));return}
- }
- if(!Number.isFinite(state.duration)||state.duration<=0){busy(false);return error("Safari could not read the video duration. Try a smaller MP4 or MOV.")}
- if(state.duration>1200){busy(false);return error("For iPhone reliability, choose a source video under 20 minutes. Longer videos can exceed browser memory limits.")}
- busy(true);state.clips=[];render();
+ if(!state.file){const link=$("videoUrl").value.trim();if(!link)return error("Choose a video file first. Cloud processing currently accepts uploaded video files.");const loaded=await loadVideoLink();if(!loaded)return}
+ if(!state.file)return error("Choose a video file first.");
+ if(state.file.size>100*1024*1024)return error("Cloud uploads are currently limited to 100 MB. Choose a smaller video.");
+ if(!Number.isFinite(state.duration)||state.duration<=0){try{await waitForPreviewMetadata()}catch(e){return error(e.message||String(e))}}
+ if(!Number.isFinite(state.duration)||state.duration<=0)return error("Safari could not read the video duration.");
+ busy(true);state.clips=[];state.cloudJobId=null;render();
  try{
-  progress(2,"Starting local AI…","First use downloads the runtime and speech model.");
-  const chunks=await analyze(state.file);state.transcript=chunks;if(!chunks.length)throw Error("No timestamped speech was detected. Clear spoken audio is needed for this version.");
-  progress(86,"Finding promising moments…","Ranking transcript sections for hooks, context and complete thoughts.");
-  state.clips=rank(chunks,Number($("clipLength").value),$("clipStyle").value,Number($("clipCountSetting").value));
-  if(!state.clips.length)throw Error("Speech was found, but not enough usable timestamped sections. Try a longer video.");
-  render();progress(100,"Analysis complete","Review the transcript and approve the moments you want to export.");
-  ui.status.textContent="Whisper model loaded. Video analysis ran locally in this browser.";
- }catch(e){console.error(e);error("Analysis stopped: "+(e.message||e)+". Keep Safari open, use a stable connection, and try a short H.264/AAC MP4.");progress(0,"Analysis stopped","No clips were generated.")}
+  progress(3,"Connecting to OV CLIP AI…","Authenticating with your private cloud workspace.");
+  const token=getApiToken();if(!token)throw Error("Enter your API token to continue.");
+  progress(8,"Uploading video…","Securely transferring your source video to cloud storage.");
+  const upload=await api("/api/uploads",{method:"POST",headers:{"Content-Type":state.file.type||"video/mp4"},body:state.file});
+  progress(18,"Starting AI processing…","Creating a cloud job and sending it to the media processor.");
+  const created=await api("/api/jobs",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({objectKey:upload.objectKey,settings:{clipLength:Number($("clipLength").value),clipCount:Number($("clipCountSetting").value),aspectRatio:$("aspectRatio").value,focalX:Number($("focalX").value),focalY:Number($("focalY").value),language:"auto",momentTypes:[$("clipStyle").value]}})});
+  state.cloudJobId=created.jobId;
+  let job=null;
+  for(let attempt=0;attempt<800;attempt++){
+   await new Promise(resolve=>setTimeout(resolve,3000));
+   job=await api("/api/jobs/"+created.jobId);
+   const pct=Math.max(18,Math.min(88,Number(job.progress)||18));
+   progress(pct,"AI processing: "+(job.stage||job.status||"working"),"Your video is being analyzed and rendered on the cloud. You can keep this page open.");
+   if(job.status==="complete")break;
+   if(job.status==="failed"||job.status==="blocked"||job.status==="cancelled")throw Error(job.error||("Cloud job "+job.status));
+  }
+  if(!job||job.status!=="complete")throw Error("Cloud processing is taking longer than expected. Your job ID is "+created.jobId+".");
+  const clips=job.result?.clips||[];
+  if(!clips.length)throw Error("The processor finished but returned no clips.");
+  state.clips=clips.map((c,i)=>({start:Number(c.start)||0,end:Number(c.end)||0,text:c.transcript||c.title||c.reason||"AI-selected moment",score:Number(c.score)||0,approved:false,cloudIndex:i}));
+  render();progress(100,"Cloud processing complete","Your clips are ready. Download each MP4 below.");
+  ui.status.textContent="Connected to OV CLIP AI cloud processor. Finished clips are stored in your private media bucket.";
+ }catch(e){console.error(e);error("Cloud processing stopped: "+(e.message||e));}
  finally{busy(false)}
 });
+
 window.addEventListener("beforeunload",()=>{if(state.url)URL.revokeObjectURL(state.url)});
 if("serviceWorker" in navigator&&location.protocol==="https:")addEventListener("load",()=>navigator.serviceWorker.register("./sw.js").catch(console.warn));
 console.info("OV CLIP AI local-first engine ready.");
