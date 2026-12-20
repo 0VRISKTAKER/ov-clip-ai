@@ -372,3 +372,36 @@ test("direct video imports stream into private R2 multipart storage", async () =
     globalThis.fetch = originalFetch;
   }
 });
+
+
+test("guest upload quotas are enforced before creating R2 uploads", async () => {
+  let storageCreated = false;
+  const env = {
+    DB: {
+      prepare(sql) {
+        return {
+          bind() {
+            return {
+              first: async () => sql.includes("guest_sessions")
+                ? { token_hash: "valid-session-hash" }
+                : { count: 5, bytes: 0 }
+            };
+          }
+        };
+      }
+    },
+    MEDIA: {
+      async createMultipartUpload() {
+        storageCreated = true;
+        throw new Error("quota should prevent this call");
+      }
+    }
+  };
+  const response = await worker.fetch(new Request("https://api.example.test/api/uploads/multipart", {
+    method: "POST",
+    headers: { "content-type": "application/json", authorization: "Bearer guest-session" },
+    body: JSON.stringify({ size: 1024, contentType: "video/mp4" })
+  }), env);
+  assert.equal(response.status, 429);
+  assert.equal(storageCreated, false);
+});
