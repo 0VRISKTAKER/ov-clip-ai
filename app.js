@@ -169,18 +169,18 @@ function render(){
   const applyTrim=()=>{const a=Number(startInput.value),b=Number(endInput.value);if(!Number.isFinite(a)||!Number.isFinite(b)||a<0||b>state.duration||b-a<3){error("Clip trim must stay inside the source and be at least 3 seconds.");startInput.value=c.start.toFixed(1);endInput.value=c.end.toFixed(1);return}c.start=a;c.end=b;time.textContent=fmt(c.start)+" – "+fmt(c.end)+" · "+fmt(c.end-c.start);clearError()};
   startInput.onchange=applyTrim;endInput.onchange=applyTrim;trim.append(startLabel,endLabel);
   const preview=document.createElement("button");preview.className="secondary-button";preview.textContent="Preview";preview.onclick=()=>{ui.preview.currentTime=c.start;ui.preview.play().catch(()=>{});ui.preview.scrollIntoView({behavior:"smooth",block:"center"})};
-  const approve=document.createElement("button");approve.className="secondary-button";approve.textContent=c.approved?"Approved ✓":"Approve";approve.onclick=()=>{c.approved=!c.approved;approve.textContent=c.approved?"Approved ✓":"Approve";approve.classList.toggle("approved",c.approved)};
+  const approve=document.createElement("button");approve.className="secondary-button";approve.textContent=c.approved?"Approved ✓":"Approve";approve.onclick=()=>{c.approved=!c.approved;approve.textContent=c.approved?"Approved ✓":"Approve";approve.classList.toggle("approved",c.approved);exp.disabled=!c.approved};
   const captions=document.createElement("button");captions.className="secondary-button";captions.textContent="Download captions (.SRT)";captions.onclick=()=>downloadCaptions(c,i);
-  const exp=document.createElement("button");exp.className="primary-button";exp.textContent="Export "+getExportFormat($("aspectRatio").value).label+" MP4";exp.onclick=()=>exportClip(c,exp);
+  const exp=document.createElement("button");exp.className="primary-button";exp.textContent="Export "+getExportFormat($("aspectRatio").value).label+" MP4";exp.disabled=!c.approved;exp.onclick=()=>exportClip(c,exp);
   actions.append(preview,approve,captions,exp);card.append(h,time,transcript,trim,actions);ui.results.append(card);
  });
 }
 async function exportClip(c,button){
- if(state.busy)return;busy(true);button.disabled=true;clearError();
+ if(state.busy)return;if(!c.approved)return error("Approve this clip before exporting.");busy(true);button.disabled=true;clearError();
  try{
   if(!state.cloudJobId)throw Error("This clip is not attached to a cloud processing job.");
-  progress(92,"Downloading finished clip…","Retrieving the rendered MP4 from secure cloud storage.");
-  const response=await apiFetch("/api/jobs/"+state.cloudJobId+"/clips/"+c.cloudIndex);
+  progress(88,"Rendering your edit…","Applying your selected trim to the original video in the cloud.");
+  const response=await apiFetch("/api/jobs/"+state.cloudJobId+"/clips/"+c.cloudIndex+"/render",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({start:c.start,end:c.end})});
   if(!response.ok){let detail="HTTP "+response.status;try{detail=(await response.json()).error||detail}catch{}throw Error(detail)}
   const blob=await response.blob(),url=URL.createObjectURL(blob),a=document.createElement("a");
   a.href=url;a.download="ov-clip-"+(c.cloudIndex+1)+".mp4";a.click();setTimeout(()=>URL.revokeObjectURL(url),60000);
