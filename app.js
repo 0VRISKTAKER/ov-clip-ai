@@ -26,6 +26,7 @@ async function api(path,options={}){
  try{data=await response.json()}catch{throw Error("The cloud API returned an unreadable response (HTTP "+response.status+").")}
  if(!response.ok)throw Error(data.error||("Cloud API error "+response.status));return data;
 }
+$("videoUrl").addEventListener("input",()=>{state.remoteObjectKey=null;state.remoteName=null;});
 const fmt=n=>{n=Math.max(0,Math.floor(n||0));return Math.floor(n/60)+":"+String(n%60).padStart(2,"0")};
 function progress(p,t,d){ui.progress.classList.remove("hidden");ui.bar.style.width=p+"%";ui.pct.textContent=Math.round(p)+"%";ui.title.textContent=t;ui.detail.textContent=d}
 function error(s){ui.error.textContent=s;ui.error.classList.remove("hidden")}
@@ -233,6 +234,7 @@ ui.create.addEventListener("click",async()=>{
    if(job.status==="failed"||job.status==="blocked"||job.status==="cancelled")throw Error(job.error||("Cloud job "+job.status));
   }
   if(!job||job.status!=="complete")throw Error("Cloud processing is taking longer than expected. Your job ID is "+created.jobId+".");
+  state.duration=Number(job.result?.sourceDuration)||state.duration;
   const clips=job.result?.clips||[];
   if(!clips.length)throw Error("The processor finished but returned no clips.");
   state.clips=clips.map((c,i)=>({start:Number(c.start)||0,end:Number(c.end)||0,text:c.transcript||c.title||c.reason||"AI-selected moment",score:Number(c.score)||0,approved:false,cloudIndex:i}));
