@@ -103,7 +103,7 @@ async function handle(request, env) {
     const upload = await env.MEDIA.createMultipartUpload(objectKey, { httpMetadata: { contentType: type } });
     return json({ objectId, objectKey, uploadId: upload.uploadId, size }, 201, headers);
   }
-  const partMatch = url.pathname.match(/^\/api\/uploads\/([0-9a-f-]{36})\/parts\/(\\d+)$/i);
+  const partMatch = url.pathname.match(/^\/api\/uploads\/([0-9a-f-]{36})\/parts\/(\d+)$/i);
   if (partMatch && request.method === "PUT") {
     if (!env.MEDIA) return json({ error: "Media storage is not configured." }, 503, headers);
     const partNumber = Number(partMatch[2]), uploadId = url.searchParams.get("uploadId") || "";
