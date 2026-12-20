@@ -3,10 +3,29 @@ import { buildSrt } from "./captions.js";
 import { getExportFormat } from "./formats.js";
 const $ = id => document.getElementById(id);
 const ui = {file:$("videoInput"),name:$("fileName"),preview:$("videoPreview"),previewWrap:$("videoPreviewWrap"),create:$("createClips"),progress:$("progressArea"),bar:$("progressBar"),pct:$("progressPercent"),title:$("progressText"),detail:$("progressDetail"),error:$("errorBox"),status:$("engineStatusText"),results:$("clipResults"),empty:$("emptyState"),count:$("clipCount")};
-const state={file:null,url:null,duration:0,ffmpeg:null,asr:null,clips:[],transcript:[],busy:false,inputName:"source.mp4",apiToken:null,cloudJobId:null};
+const state={file:null,url:null,duration:0,ffmpeg:null,asr:null,clips:[],transcript:[],busy:false,inputName:"source.mp4",apiToken:null,cloudJobId:null,remoteObjectKey:null,remoteName:null};
 const API_BASE="https://ov-clip-ai-api.oovarious.workers.dev";
-function getApiToken(){if(state.apiToken)return state.apiToken;let token=localStorage.getItem("ov-clip-ai-api-token")||"";if(!token){token=window.prompt("Enter your private OV CLIP AI API_TOKEN from Cloudflare. It stays on this device and is never included in the video.");if(!token)return null;token=token.trim();if(!token)return null;localStorage.setItem("ov-clip-ai-api-token",token)}state.apiToken=token;return token}
-async function api(path,options={}){const token=getApiToken();if(!token)throw Error("A private API token is required. Enter your Cloudflare API_TOKEN to continue.");const response=await fetch(API_BASE+path,{...options,headers:{...(options.headers||{}),Authorization:"Bearer "+token}});let data;try{data=await response.json()}catch{throw Error("The cloud API returned an unreadable response (HTTP "+response.status+").")}if(!response.ok)throw Error(data.error||("Cloud API error "+response.status));return data}
+async function getApiToken(force=false){
+ if(!force&&state.apiToken)return state.apiToken;
+ if(force){state.apiToken=null;localStorage.removeItem("ov-clip-ai-guest-session")}
+ let token=localStorage.getItem("ov-clip-ai-guest-session")||"";
+ if(token&&!force){state.apiToken=token;return token}
+ const response=await fetch(API_BASE+"/api/session",{method:"POST",headers:{"Content-Type":"application/json"}});
+ let data;try{data=await response.json()}catch{throw Error("Could not start a secure guest session.")}
+ if(!response.ok||!data.sessionToken)throw Error(data.error||"Guest access is temporarily unavailable.");
+ state.apiToken=data.sessionToken;localStorage.setItem("ov-clip-ai-guest-session",data.sessionToken);return data.sessionToken;
+}
+async function apiFetch(path,options={},retried=false){
+ const token=await getApiToken();
+ const response=await fetch(API_BASE+path,{...options,headers:{...(options.headers||{}),Authorization:"Bearer "+token}});
+ if(response.status===401&&!retried){await getApiToken(true);return apiFetch(path,options,true)}
+ return response;
+}
+async function api(path,options={}){
+ const response=await apiFetch(path,options);let data;
+ try{data=await response.json()}catch{throw Error("The cloud API returned an unreadable response (HTTP "+response.status+").")}
+ if(!response.ok)throw Error(data.error||("Cloud API error "+response.status));return data;
+}
 const fmt=n=>{n=Math.max(0,Math.floor(n||0));return Math.floor(n/60)+":"+String(n%60).padStart(2,"0")};
 function progress(p,t,d){ui.progress.classList.remove("hidden");ui.bar.style.width=p+"%";ui.pct.textContent=Math.round(p)+"%";ui.title.textContent=t;ui.detail.textContent=d}
 function error(s){ui.error.textContent=s;ui.error.classList.remove("hidden")}
@@ -14,7 +33,7 @@ function clearError(){ui.error.classList.add("hidden");ui.error.textContent=""}
 function busy(v){state.busy=v;ui.create.disabled=v;ui.create.textContent=v?"Working…":"✦ Analyze video & find clips"}
 function clearSourceSelection(){
  if(state.url)URL.revokeObjectURL(state.url);
- state.url=null;state.file=null;state.duration=0;state.clips=[];state.transcript=[];
+ state.url=null;state.file=null;state.duration=0;state.clips=[];state.transcript=[];state.remoteObjectKey=null;state.remoteName=null;
  ui.preview.onerror=null;ui.preview.onloadedmetadata=null;ui.preview.removeAttribute("src");ui.preview.load();ui.previewWrap.classList.add("hidden");
  ui.results.replaceChildren();ui.empty.classList.remove("hidden");ui.count.textContent="0 clips";
  ui.name.textContent="No video selected";ui.file.value="";
@@ -51,22 +70,22 @@ function setSourceFile(f){
 ui.file.addEventListener("change",()=>setSourceFile(ui.file.files?.[0]));
 async function loadVideoLink(){
  const raw=$("videoUrl").value.trim();if(!raw){error("Paste a video URL first.");return false}
- let parsed;try{parsed=new URL(raw)}catch{error("Enter a valid video URL.");return false}
- if(/(^|\.)((youtube\.com)|(youtu\.be)|(twitch\.tv)|(kick\.com))$/i.test(parsed.hostname)){
-  error("YouTube, Twitch and Kick page links cannot be imported directly by this iPhone-only app. Their video streams are protected or blocked from browser access. Use a video file you own, or paste a direct MP4/MOV file URL.");return false;
- }
- progress(3,"Loading video link…","Checking whether this URL serves a video file that Safari can access.");
+ try{new URL(raw)}catch{error("Enter a valid video URL.");return false}
+ clearError();progress(3,"Importing video link…","OV CLIP AI is retrieving the media on the server, not through Safari.");
  try{
-  const response=await fetch(parsed.href,{mode:"cors"});
-  if(!response.ok)throw Error("The video host returned HTTP "+response.status);
-  const type=(response.headers.get("content-type")||"").split(";")[0].toLowerCase();
-  if(!type.startsWith("video/")&&!/\.(mp4|mov|webm|m4v)(?:$|[?#])/i.test(parsed.pathname+parsed.search))throw Error("This is a webpage, not a direct video-file URL.");
-  const blob=await response.blob();
-  if(!blob.size)throw Error("The video file was empty.");
-  const ext=(parsed.pathname.match(/\.(mp4|mov|webm|m4v)$/i)||[])[1]||"mp4";
-  const accepted=setSourceFile(new File([blob],"linked-video."+ext,{type:type.startsWith("video/")?type:"video/mp4"}));if(!accepted)return false;await waitForPreviewMetadata();return true;
+  const imported=await api("/api/imports/direct",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({url:raw})});
+  state.remoteObjectKey=imported.objectKey;state.remoteName=raw;
+  state.file=null;state.duration=0;state.clips=[];state.transcript=[];
+  ui.name.textContent="Server import ready · "+(imported.sourceHost||"video source");
+  ui.previewWrap.classList.add("hidden");ui.results.replaceChildren();ui.empty.classList.remove("hidden");ui.count.textContent="0 clips";
+  progress(8,"Link imported","The source is stored securely. Cloud processing will inspect its duration and generate clips.");
+  return true;
  }catch(e){
-  error("Could not load that video URL: "+(e.message||e)+". The host may block browser access (CORS). Try a direct, public MP4/MOV URL or upload the file.");
+  const host=new URL(raw).hostname.toLowerCase();
+  const platform=/(^|\\.)((youtube\\.com)|(youtu\\.be)|(twitch\\.tv)|(kick\\.com)|(tiktok\\.com)|(instagram\\.com))$/i.test(host);
+  error(platform
+   ?"This platform link needs an official creator-authorized connection. OV CLIP AI does not yet have that provider connected; it will not bypass platform access controls. For now, use an authorized direct MP4/MOV file link or upload the video."
+   :"Link import failed: "+(e.message||e)+". This source must be a public HTTPS video file on a server-enabled host.");
   return false;
  }
 }
@@ -160,8 +179,7 @@ async function exportClip(c,button){
  try{
   if(!state.cloudJobId)throw Error("This clip is not attached to a cloud processing job.");
   progress(92,"Downloading finished clip…","Retrieving the rendered MP4 from secure cloud storage.");
-  const token=getApiToken();if(!token)throw Error("Your API token is required.");
-  const response=await fetch(API_BASE+"/api/jobs/"+state.cloudJobId+"/clips/"+c.cloudIndex,{headers:{Authorization:"Bearer "+token}});
+  const response=await apiFetch("/api/jobs/"+state.cloudJobId+"/clips/"+c.cloudIndex);
   if(!response.ok){let detail="HTTP "+response.status;try{detail=(await response.json()).error||detail}catch{}throw Error(detail)}
   const blob=await response.blob(),url=URL.createObjectURL(blob),a=document.createElement("a");
   a.href=url;a.download="ov-clip-"+(c.cloudIndex+1)+".mp4";a.click();setTimeout(()=>URL.revokeObjectURL(url),60000);
@@ -172,34 +190,38 @@ async function exportClip(c,button){
 
 ui.create.addEventListener("click",async()=>{
  if(state.busy)return;clearError();
- if(!state.file){const link=$("videoUrl").value.trim();if(!link)return error("Choose a video file first. Cloud processing currently accepts uploaded video files.");const loaded=await loadVideoLink();if(!loaded)return}
- if(!state.file)return error("Choose a video file first.");
- if(state.file.size>150*1024*1024*1024)return error("This video exceeds the 5 TB storage limit.");
- if(!Number.isFinite(state.duration)||state.duration<=0){try{await waitForPreviewMetadata()}catch(e){return error(e.message||String(e))}}
- if(!Number.isFinite(state.duration)||state.duration<=0)return error("Safari could not read the video duration.");
+ if(!state.file&&!state.remoteObjectKey){const link=$("videoUrl").value.trim();if(!link)return error("Choose a video file or paste a supported video link.");const loaded=await loadVideoLink();if(!loaded)return}
+ if(!state.file&&!state.remoteObjectKey)return error("Choose a video file or import a supported link.");
+ if(state.file&&state.file.size>150*1024*1024*1024)return error("This video exceeds the 150 GiB upload limit.");
+ if(state.file&&(!Number.isFinite(state.duration)||state.duration<=0)){try{await waitForPreviewMetadata()}catch(e){return error(e.message||String(e))}}
+ if(state.file&&(!Number.isFinite(state.duration)||state.duration<=0))return error("Safari could not read the video duration.");
  busy(true);state.clips=[];state.cloudJobId=null;render();
  try{
-  progress(3,"Connecting to OV CLIP AI…","Authenticating with your private cloud workspace.");
-  const token=getApiToken();if(!token)throw Error("Enter your API token to continue.");
-  progress(8,"Uploading video…","Securely transferring your source video to cloud storage.");
-  const partSize=16*1024*1024,totalParts=Math.ceil(state.file.size/partSize);
-  if(totalParts>10000)throw Error("This video exceeds the multipart upload part limit.");
-  const upload=await api("/api/uploads/multipart",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({size:state.file.size,contentType:state.file.type||"video/mp4"})});
-  const parts=[];
-  for(let partNumber=1;partNumber<=totalParts;partNumber++){
-   const start=(partNumber-1)*partSize,end=Math.min(state.file.size,start+partSize),chunk=state.file.slice(start,end);
-   let result=null,lastUploadError=null;
-   for(let attempt=0;attempt<3&&!result;attempt++){
-    try{result=await api("/api/uploads/"+upload.objectId+"/parts/"+partNumber+"?uploadId="+encodeURIComponent(upload.uploadId),{method:"PUT",headers:{"Content-Type":"application/octet-stream"},body:chunk})}
-    catch(uploadError){lastUploadError=uploadError;if(attempt<2)await new Promise(resolve=>setTimeout(resolve,700*(attempt+1)))}
+  progress(3,"Connecting to OV CLIP AI…","Starting a private guest session automatically.");
+  let objectKey=state.remoteObjectKey;
+  if(state.file){
+   progress(8,"Uploading video…","Securely transferring your source video to cloud storage.");
+   const partSize=16*1024*1024,totalParts=Math.ceil(state.file.size/partSize);
+   if(totalParts>10000)throw Error("This video exceeds the multipart upload part limit.");
+   const upload=await api("/api/uploads/multipart",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({size:state.file.size,contentType:state.file.type||"video/mp4"})});
+   const parts=[];
+   for(let partNumber=1;partNumber<=totalParts;partNumber++){
+    const start=(partNumber-1)*partSize,end=Math.min(state.file.size,start+partSize),chunk=state.file.slice(start,end);
+    let result=null,lastUploadError=null;
+    for(let attempt=0;attempt<3&&!result;attempt++){
+     try{result=await api("/api/uploads/"+upload.objectId+"/parts/"+partNumber+"?uploadId="+encodeURIComponent(upload.uploadId),{method:"PUT",headers:{"Content-Type":"application/octet-stream"},body:chunk})}
+     catch(uploadError){lastUploadError=uploadError;if(attempt<2)await new Promise(resolve=>setTimeout(resolve,700*(attempt+1)))}
+    }
+    if(!result)throw Error("Upload part "+partNumber+" failed after 3 attempts: "+(lastUploadError?.message||"network error"));
+    parts.push(result);
+    progress(8+(end/state.file.size)*10,"Uploading video…",Math.round(end/state.file.size*100)+"% transferred · "+partNumber+"/"+totalParts+" parts");
    }
-   if(!result)throw Error("Upload part "+partNumber+" failed after 3 attempts: "+(lastUploadError?.message||"network error"));
-   parts.push(result);
-   progress(8+(end/state.file.size)*10,"Uploading video…",Math.round(end/state.file.size*100)+"% transferred · "+partNumber+"/"+totalParts+" parts");
+   await api("/api/uploads/"+upload.objectId+"/complete",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({uploadId:upload.uploadId,parts})});
+   objectKey=upload.objectKey;
   }
-  await api("/api/uploads/"+upload.objectId+"/complete",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({uploadId:upload.uploadId,parts})});
-  progress(18,"Starting AI processing…","Upload complete. Creating a cloud job and sending it to the media processor.");
-  const created=await api("/api/jobs",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({objectKey:upload.objectKey,settings:{clipLength:Number($("clipLength").value),clipCount:Number($("clipCountSetting").value),aspectRatio:$("aspectRatio").value,focalX:Number($("focalX").value),focalY:Number($("focalY").value),language:"auto",momentTypes:[$("clipStyle").value]}})});
+  if(!objectKey)throw Error("The source video was not imported.");
+  progress(18,"Starting AI processing…","Source ready. Creating a cloud job and sending it to the media processor.");
+  const created=await api("/api/jobs",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({objectKey,settings:{clipLength:Number($("clipLength").value),clipCount:Number($("clipCountSetting").value),aspectRatio:$("aspectRatio").value,focalX:Number($("focalX").value),focalY:Number($("focalY").value),language:"auto",momentTypes:[$("clipStyle").value]}})});
   state.cloudJobId=created.jobId;
   let job=null;
   for(let attempt=0;attempt<800;attempt++){
