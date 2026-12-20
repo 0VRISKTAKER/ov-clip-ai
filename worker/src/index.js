@@ -98,7 +98,8 @@ async function handle(request, env) {
     const sessionToken = Array.from(bytes, byte => byte.toString(16).padStart(2, "0")).join("");
     const tokenHash = await sha256Hex(sessionToken);
     const expiresAt = new Date(Date.now() + 30 * 24 * 60 * 60 * 1000).toISOString();
-    await env.DB.prepare("INSERT INTO guest_sessions (token_hash, ip_hash, created_at, expires_at) VALUES (?, ?, datetime('now'), ?)").bind(tokenHash, ipHash, expiresAt).run();
+    const expiresAtSql = expiresAt.slice(0, 19).replace("T", " ");
+    await env.DB.prepare("INSERT INTO guest_sessions (token_hash, ip_hash, created_at, expires_at) VALUES (?, ?, datetime('now'), ?)").bind(tokenHash, ipHash, expiresAtSql).run();
     return json({ sessionToken, expiresAt, mode: "guest" }, 201, headers);
   }
   const callbackMatch = url.pathname.match(/^\/internal\/jobs\/([0-9a-f-]{36})\/complete$/i);
