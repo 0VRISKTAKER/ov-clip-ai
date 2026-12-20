@@ -281,3 +281,127 @@ test("job settings accept only supported clip counts", async () => {
   assert.equal(response.status, 202);
   assert.equal(storedSettings.clipCount, 8);
 });
+
+
+test("guest sessions are issued automatically and only hashes are stored", async () => {
+  const inserts = [];
+  const env = {
+    API_TOKEN: "server-only-secret",
+    DB: {
+      prepare(sql) {
+        return {
+          run: async () => { inserts.push({ sql, args: [] }); return { meta: { changes: 1 } }; },
+          bind(...args) {
+            return {
+              run: async () => { inserts.push({ sql, args }); return { meta: { changes: 1 } }; },
+              first: async () => ({ count: 0 })
+            };
+          }
+        };
+      }
+    }
+  };
+  const response = await worker.fetch(new Request("https://api.example.test/api/session", {
+    method: "POST",
+    headers: { "CF-Connecting-IP": "203.0.113.10" }
+  }), env);
+  assert.equal(response.status, 201);
+  const body = await response.json();
+  assert.equal(body.mode, "guest");
+  assert.equal(body.sessionToken.length, 64);
+  assert.ok(body.expiresAt);
+  assert.ok(inserts.some(item => item.sql.includes("INSERT INTO guest_sessions")));
+  assert.ok(!inserts.some(item => item.args.includes(body.sessionToken)));
+});
+
+test("expired or unknown guest sessions cannot access private APIs", async () => {
+  const env = {
+    DB: {
+      prepare() {
+        return { bind() { return { first: async () => null }; } };
+      }
+    }
+  };
+  const response = await worker.fetch(new Request("https://api.example.test/api/jobs", {
+    headers: { authorization: "Bearer not-a-valid-guest-session" }
+  }), env);
+  assert.equal(response.status, 401);
+});
+
+
+test("direct video imports stream into private R2 multipart storage", async () => {
+  const originalFetch = globalThis.fetch;
+  const uploaded = [];
+  let completed = false;
+  globalThis.fetch = async () => new Response(new Uint8Array([1, 2, 3, 4]), {
+    status: 200,
+    headers: { "content-type": "video/mp4" }
+  });
+  try {
+    const env = {
+      API_TOKEN: "api-secret",
+      IMPORT_HOSTS: "media.example",
+      MEDIA: {
+        async createMultipartUpload() {
+          return {
+            uploadPart(partNumber) {
+              return { upload: async bytes => {
+                uploaded.push({ partNumber, size: bytes.byteLength });
+                return { partNumber, etag: "etag-" + partNumber };
+              } };
+            },
+            async complete(parts) { completed = parts.length === 1; },
+            async abort() {}
+          };
+        }
+      }
+    };
+    const response = await worker.fetch(new Request("https://api.example.test/api/imports/direct", {
+      method: "POST",
+      headers: { "content-type": "application/json", authorization: "Bearer api-secret" },
+      body: JSON.stringify({ url: "https://media.example/video.mp4" })
+    }), env);
+    assert.equal(response.status, 201);
+    const body = await response.json();
+    assert.equal(body.bytes, 4);
+    assert.equal(body.sourceHost, "media.example");
+    assert.equal(uploaded.length, 1);
+    assert.equal(uploaded[0].size, 4);
+    assert.equal(completed, true);
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
+
+test("guest upload quotas are enforced before creating R2 uploads", async () => {
+  let storageCreated = false;
+  const env = {
+    DB: {
+      prepare(sql) {
+        return {
+          bind() {
+            return {
+              first: async () => sql.includes("guest_sessions")
+                ? { token_hash: "valid-session-hash" }
+                : { count: 5, bytes: 0 }
+            };
+          }
+        };
+      }
+    },
+    MEDIA: {
+      async createMultipartUpload() {
+        storageCreated = true;
+        throw new Error("quota should prevent this call");
+      }
+    }
+  };
+  const response = await worker.fetch(new Request("https://api.example.test/api/uploads/multipart", {
+    method: "POST",
+    headers: { "content-type": "application/json", authorization: "Bearer guest-session" },
+    body: JSON.stringify({ size: 1024, contentType: "video/mp4" })
+  }), env);
+  assert.equal(response.status, 429);
+  assert.equal(storageCreated, false);
+});

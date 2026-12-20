@@ -1,4 +1,6 @@
 const MAX_UPLOAD_BYTES = 150 * 1024 * 1024 * 1024;
+const MAX_DAILY_GUEST_UPLOAD_BYTES = 300 * 1024 * 1024 * 1024;
+const MAX_DAILY_GUEST_UPLOADS = 5;
 const MAX_SINGLE_UPLOAD_BYTES = 100 * 1024 * 1024;
 const MAX_MULTIPART_PARTS = 10000;
 const ID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
@@ -28,10 +30,37 @@ function constantTimeEqual(a, b) {
   for (let i = 0; i < a.length; i++) mismatch |= a.charCodeAt(i) ^ b.charCodeAt(i);
   return mismatch === 0;
 }
-function authorized(request, env) {
-  const expected = env.API_TOKEN;
+async function sha256Hex(value) {
+  const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(value));
+  return Array.from(new Uint8Array(digest), byte => byte.toString(16).padStart(2, "0")).join("");
+}
+async function authorize(request, env) {
   const actual = request.headers.get("Authorization") || "";
-  return !!expected && constantTimeEqual(actual, `Bearer ${expected}`);
+  if (env.API_TOKEN && constantTimeEqual(actual, `Bearer ${env.API_TOKEN}`)) return { admin: true };
+  if (!env.DB || !actual.startsWith("Bearer ")) return null;
+  const tokenHash = await sha256Hex(actual.slice(7));
+  const row = await env.DB.prepare("SELECT token_hash FROM guest_sessions WHERE token_hash = ? AND expires_at > datetime('now')").bind(tokenHash).first();
+  return row ? { admin: false, sessionHash: tokenHash } : null;
+}
+async function ownsUpload(env, auth, objectId, uploadId = null) {
+  if (auth.admin) return true;
+  if (!auth.sessionHash) return false;
+  const row = uploadId
+    ? await env.DB.prepare("SELECT object_id FROM upload_sessions WHERE object_id = ? AND session_hash = ? AND upload_id = ?").bind(objectId, auth.sessionHash, uploadId).first()
+    : await env.DB.prepare("SELECT object_id FROM upload_sessions WHERE object_id = ? AND session_hash = ? AND completed = 1").bind(objectId, auth.sessionHash).first();
+  return !!row;
+}
+async function ownsJob(env, auth, jobId) {
+  if (auth.admin) return true;
+  if (!auth.sessionHash) return false;
+  const row = await env.DB.prepare("SELECT job_id FROM job_sessions WHERE job_id = ? AND session_hash = ?").bind(jobId, auth.sessionHash).first();
+  return !!row;
+}
+async function withinUploadQuota(env, auth, incomingBytes) {
+  if (auth.admin) return true;
+  const usage = await env.DB.prepare("SELECT COUNT(*) AS count, COALESCE(SUM(size), 0) AS bytes FROM upload_sessions WHERE session_hash = ? AND created_at > datetime('now', '-1 day')").bind(auth.sessionHash).first();
+  return Number(usage?.count || 0) < MAX_DAILY_GUEST_UPLOADS &&
+    Number(usage?.bytes || 0) + Number(incomingBytes || 0) <= MAX_DAILY_GUEST_UPLOAD_BYTES;
 }
 function id() { return crypto.randomUUID(); }
 function safeId(value) { return ID_RE.test(value || ""); }
@@ -41,8 +70,13 @@ function allowedImportUrl(raw, env) {
   if (url.protocol !== "https:" || url.username || url.password || url.port || url.hostname.startsWith("[") || /^\d{1,3}(\.\d{1,3}){3}$/.test(url.hostname)) {
     throw new Error("Only public HTTPS media URLs are accepted.");
   }
+  if (url.hostname === "localhost" || url.hostname.endsWith(".localhost") || url.hostname.endsWith(".local") || url.hostname.endsWith(".internal")) {
+    throw new Error("Local and private network hosts cannot be imported.");
+  }
   const hosts = (env.IMPORT_HOSTS || "").split(",").map(x => x.trim().toLowerCase()).filter(Boolean);
-  if (!hosts.includes(url.hostname.toLowerCase())) throw new Error("This host is not enabled for direct media import.");
+  const hostname = url.hostname.toLowerCase();
+  const allowed = hosts.some(host => host.startsWith("*.") ? hostname.endsWith(host.slice(1)) && hostname !== host.slice(2) : hostname === host);
+  if (!allowed) throw new Error("This host is not enabled for direct media import.");
   return url;
 }
 async function handle(request, env) {
@@ -62,6 +96,25 @@ async function handle(request, env) {
       mediaProcessorConfigured: !!env.PROCESSOR_URL
     }, 200, headers);
   }
+  if (url.pathname === "/api/session" && request.method === "POST") {
+    if (!env.DB || !env.API_TOKEN) return json({ error: "Guest sessions are not configured on the server." }, 503, headers);
+    await env.DB.prepare("CREATE TABLE IF NOT EXISTS guest_sessions (token_hash TEXT PRIMARY KEY, ip_hash TEXT NOT NULL, created_at TEXT NOT NULL, expires_at TEXT NOT NULL)").run();
+    await env.DB.prepare("CREATE INDEX IF NOT EXISTS guest_sessions_ip_created ON guest_sessions(ip_hash, created_at)").run();
+    await env.DB.prepare("CREATE TABLE IF NOT EXISTS upload_sessions (object_id TEXT PRIMARY KEY, session_hash TEXT NOT NULL, upload_id TEXT NOT NULL, size INTEGER NOT NULL DEFAULT 0, completed INTEGER NOT NULL DEFAULT 0, created_at TEXT NOT NULL)").run();
+    await env.DB.prepare("CREATE TABLE IF NOT EXISTS job_sessions (job_id TEXT PRIMARY KEY, session_hash TEXT NOT NULL, created_at TEXT NOT NULL)").run();
+    const ip = request.headers.get("CF-Connecting-IP") || "unknown";
+    const ipHash = await sha256Hex(env.API_TOKEN + ":" + ip);
+    const recent = await env.DB.prepare("SELECT COUNT(*) AS count FROM guest_sessions WHERE ip_hash = ? AND created_at > datetime('now', '-1 day')").bind(ipHash).first();
+    if (Number(recent?.count || 0) >= 30) return json({ error: "Too many guest sessions from this network. Try again later." }, 429, headers);
+    const bytes = new Uint8Array(32);
+    crypto.getRandomValues(bytes);
+    const sessionToken = Array.from(bytes, byte => byte.toString(16).padStart(2, "0")).join("");
+    const tokenHash = await sha256Hex(sessionToken);
+    const expiresAt = new Date(Date.now() + 30 * 24 * 60 * 60 * 1000).toISOString();
+    const expiresAtSql = expiresAt.slice(0, 19).replace("T", " ");
+    await env.DB.prepare("INSERT INTO guest_sessions (token_hash, ip_hash, created_at, expires_at) VALUES (?, ?, datetime('now'), ?)").bind(tokenHash, ipHash, expiresAtSql).run();
+    return json({ sessionToken, expiresAt, mode: "guest" }, 201, headers);
+  }
   const callbackMatch = url.pathname.match(/^\/internal\/jobs\/([0-9a-f-]{36})\/complete$/i);
   if (callbackMatch && request.method === "POST") {
     if (!env.PROCESSOR_CALLBACK_TOKEN || !constantTimeEqual(request.headers.get("Authorization") || "", "Bearer " + env.PROCESSOR_CALLBACK_TOKEN)) return json({ error: "Unauthorized processor callback." }, 401, headers);
@@ -78,16 +131,19 @@ async function handle(request, env) {
     if (!changed.meta?.changes) return json({ error: "Job not found." }, 404, headers);
     return json({ ok: true }, 200, headers);
   }
-  if (!authorized(request, env)) return json({ error: "Unauthorized. Configure your private API token." }, 401, headers);
+  const auth = await authorize(request, env);
+  if (!auth) return json({ error: "Guest session expired. Reopen the app to reconnect." }, 401, headers);
   if (url.pathname === "/api/uploads" && request.method === "POST") {
     if (!env.MEDIA) return json({ error: "Media storage is not configured." }, 503, headers);
     const type = request.headers.get("Content-Type") || "";
     const length = Number(request.headers.get("Content-Length") || 0);
     if (!type.toLowerCase().startsWith("video/")) return json({ error: "Upload must be a video file." }, 415, headers);
     if (!length || length > MAX_SINGLE_UPLOAD_BYTES) return json({ error: "Use multipart upload for videos over 100 MB." }, 413, headers);
+    if (!await withinUploadQuota(env, auth, length)) return json({ error: "Guest upload limit reached: up to 5 uploads and 300 GiB per 24 hours." }, 429, headers);
     const objectId = id();
     const objectKey = `uploads/${objectId}`;
     await env.MEDIA.put(objectKey, request.body, { httpMetadata: { contentType: type } });
+    if (!auth.admin) await env.DB.prepare("INSERT INTO upload_sessions (object_id, session_hash, upload_id, size, completed, created_at) VALUES (?, ?, ?, ?, 1, datetime('now'))").bind(objectId, auth.sessionHash, objectId, length).run();
     return json({ uploadId: objectId, objectKey, bytes: length }, 201, headers);
   }
 
@@ -99,8 +155,10 @@ async function handle(request, env) {
     const size = Number(body.size), type = String(body.contentType || "");
     if (!type.toLowerCase().startsWith("video/")) return json({ error: "Upload must be a video file." }, 415, headers);
     if (!Number.isSafeInteger(size) || size <= 0 || size > MAX_UPLOAD_BYTES) return json({ error: "Video exceeds the 150 GiB upload limit." }, 413, headers);
+    if (!await withinUploadQuota(env, auth, size)) return json({ error: "Guest upload limit reached: up to 5 uploads and 300 GiB per 24 hours." }, 429, headers);
     const objectId = id(), objectKey = `uploads/${objectId}`;
     const upload = await env.MEDIA.createMultipartUpload(objectKey, { httpMetadata: { contentType: type } });
+    if (!auth.admin) await env.DB.prepare("INSERT INTO upload_sessions (object_id, session_hash, upload_id, size, completed, created_at) VALUES (?, ?, ?, ?, 0, datetime('now'))").bind(objectId, auth.sessionHash, upload.uploadId, size).run();
     return json({ objectId, objectKey, uploadId: upload.uploadId, size }, 201, headers);
   }
   const partMatch = url.pathname.match(/^\/api\/uploads\/([0-9a-f-]{36})\/parts\/(\d+)$/i);
@@ -109,6 +167,7 @@ async function handle(request, env) {
     const partNumber = Number(partMatch[2]), uploadId = url.searchParams.get("uploadId") || "";
     const objectKey = `uploads/${partMatch[1]}`;
     if (!uploadId || !Number.isInteger(partNumber) || partNumber < 1 || partNumber > MAX_MULTIPART_PARTS) return json({ error: "Invalid multipart upload part." }, 400, headers);
+    if (!await ownsUpload(env, auth, partMatch[1], uploadId)) return json({ error: "Upload session not found." }, 404, headers);
     const part = await env.MEDIA.resumeMultipartUpload(objectKey, uploadId).uploadPart(partNumber).upload(request.body);
     return json({ partNumber: part.partNumber, etag: part.etag }, 200, headers);
   }
@@ -121,7 +180,9 @@ async function handle(request, env) {
     const parts = body.parts.map((part, index) => ({ partNumber: Number(part.partNumber), etag: String(part.etag || "") }));
     if (parts.some((part, index) => !Number.isInteger(part.partNumber) || part.partNumber !== index + 1 || !part.etag)) return json({ error: "Upload parts are incomplete or out of order." }, 400, headers);
     const objectKey = `uploads/${completeMatch[1]}`;
+    if (!await ownsUpload(env, auth, completeMatch[1], body.uploadId)) return json({ error: "Upload session not found." }, 404, headers);
     const completed = await env.MEDIA.resumeMultipartUpload(objectKey, body.uploadId).complete(parts);
+    if (!auth.admin) await env.DB.prepare("UPDATE upload_sessions SET completed = 1 WHERE object_id = ? AND session_hash = ?").bind(completeMatch[1], auth.sessionHash).run();
     return json({ objectKey, bytes: completed.size || null, uploaded: true }, 200, headers);
   }
 
@@ -137,13 +198,56 @@ async function handle(request, env) {
     catch { return json({ error: "The source could not be reached." }, 502, headers); }
     if (response.status >= 300 && response.status < 400) return json({ error: "Redirects are not accepted for security. Use the final direct media URL." }, 422, headers);
     if (!response.ok) return json({ error: `Source returned HTTP ${response.status}.` }, 502, headers);
-    const type = (response.headers.get("Content-Type") || "").split(";")[0].toLowerCase();
-    const size = Number(response.headers.get("Content-Length") || 0);
-    if (!type.startsWith("video/")) return json({ error: "URL did not return a video content type." }, 415, headers);
-    if (!size || size > MAX_UPLOAD_BYTES) return json({ error: "Direct imports must declare a size under 100 MB." }, 413, headers);
+    const suppliedType = (response.headers.get("Content-Type") || "").split(";")[0].toLowerCase();
+    const extension = source.pathname.match(/\.(mp4|mov|webm|m4v)$/i)?.[1]?.toLowerCase();
+    const type = suppliedType.startsWith("video/") ? suppliedType : ({ mp4: "video/mp4", mov: "video/quicktime", webm: "video/webm", m4v: "video/x-m4v" }[extension] || "");
+    if (!type) return json({ error: "URL did not return a recognized video file." }, 415, headers);
+    const declaredSize = Number(response.headers.get("Content-Length") || 0);
+    if (declaredSize > MAX_UPLOAD_BYTES) return json({ error: "Direct import exceeds the 150 GiB limit." }, 413, headers);
+    if (!response.body) return json({ error: "The source returned an empty media stream." }, 502, headers);
     const objectId = id(), objectKey = `uploads/${objectId}`;
-    await env.MEDIA.put(objectKey, response.body, { httpMetadata: { contentType: type } });
-    return json({ uploadId: objectId, objectKey, bytes: size, sourceHost: source.hostname }, 201, headers);
+    const upload = await env.MEDIA.createMultipartUpload(objectKey, { httpMetadata: { contentType: type } });
+    const parts = [];
+    const partSize = 32 * 1024 * 1024;
+    let pending = new Uint8Array(0), total = 0, partNumber = 1;
+    try {
+      const reader = response.body.getReader();
+      while (true) {
+        const { value, done } = await reader.read();
+        if (done) break;
+        total += value.byteLength;
+        if (total > MAX_UPLOAD_BYTES || (declaredSize && total > declaredSize)) throw new Error("The source exceeded its declared or maximum size.");
+        let offset = 0;
+        while (offset < value.length) {
+          const take = Math.min(partSize - pending.length, value.length - offset);
+          const next = new Uint8Array(pending.length + take);
+          next.set(pending);
+          next.set(value.subarray(offset, offset + take), pending.length);
+          pending = next;
+          offset += take;
+          if (pending.length === partSize) {
+            if (partNumber > MAX_MULTIPART_PARTS) throw new Error("The source exceeds the multipart part limit.");
+            const part = await upload.uploadPart(partNumber).upload(pending);
+            parts.push({ partNumber: part.partNumber, etag: part.etag });
+            partNumber++;
+            pending = new Uint8Array(0);
+          }
+        }
+      }
+      if (pending.length) {
+        if (partNumber > MAX_MULTIPART_PARTS) throw new Error("The source exceeds the multipart part limit.");
+        const part = await upload.uploadPart(partNumber).upload(pending);
+        parts.push({ partNumber: part.partNumber, etag: part.etag });
+      }
+      if (!parts.length || (declaredSize && total !== declaredSize)) throw new Error("The source stream was empty or incomplete.");
+      if (!await withinUploadQuota(env, auth, total)) throw new Error("Guest upload limit reached: up to 5 uploads and 300 GiB per 24 hours.");
+      await upload.complete(parts);
+    } catch (e) {
+      try { await upload.abort(); } catch {}
+      return json({ error: `Video import failed: ${String(e.message || e).slice(0, 300)}` }, 502, headers);
+    }
+    if (!auth.admin) await env.DB.prepare("INSERT INTO upload_sessions (object_id, session_hash, upload_id, size, completed, created_at) VALUES (?, ?, ?, ?, 1, datetime('now'))").bind(objectId, auth.sessionHash, objectId, total).run();
+    return json({ uploadId: objectId, objectKey, bytes: total, sourceHost: source.hostname }, 201, headers);
   }
 
   if (url.pathname === "/api/jobs" && request.method === "POST") {
@@ -153,6 +257,12 @@ async function handle(request, env) {
     if (!body || typeof body !== "object" || Array.isArray(body)) return json({ error: "Expected a JSON object." }, 400, headers);
     const objectKey = String(body.objectKey || "");
     if (!UPLOAD_KEY_RE.test(objectKey)) return json({ error: "A valid uploaded media object ID is required." }, 422, headers);
+    const objectId = objectKey.slice("uploads/".length);
+    if (!await ownsUpload(env, auth, objectId)) return json({ error: "This upload does not belong to your guest session." }, 403, headers);
+    if (!auth.admin) {
+      const usage = await env.DB.prepare("SELECT COUNT(*) AS count FROM job_sessions WHERE session_hash = ? AND created_at > datetime('now', '-1 day')").bind(auth.sessionHash).first();
+      if (Number(usage?.count || 0) >= 5) return json({ error: "Your free guest limit is 5 processing jobs per 24 hours." }, 429, headers);
+    }
     const object = await env.MEDIA.head(objectKey);
     if (!object) return json({ error: "Uploaded media was not found." }, 404, headers);
     const jobId = id();
@@ -166,6 +276,7 @@ async function handle(request, env) {
       momentTypes: Array.isArray(body.settings?.momentTypes) ? body.settings.momentTypes.slice(0, 8).map(x => String(x).slice(0, 24)) : ["best-overall"]
     };
     await env.DB.prepare("INSERT INTO jobs (id, object_key, status, settings_json, created_at, updated_at) VALUES (?, ?, 'queued', ?, datetime('now'), datetime('now'))").bind(jobId, objectKey, JSON.stringify(settings)).run();
+    if (!auth.admin) await env.DB.prepare("INSERT INTO job_sessions (job_id, session_hash, created_at) VALUES (?, ?, datetime('now'))").bind(jobId, auth.sessionHash).run();
     await env.JOBS.send({ jobId, objectKey, settings });
     return json({ jobId, status: "queued" }, 202, headers);
   }
@@ -174,6 +285,7 @@ async function handle(request, env) {
   if (match && request.method === "GET") {
     if (!env.DB) return json({ error: "Database is not configured." }, 503, headers);
     const jobId = match[1];
+    if (!await ownsJob(env, auth, jobId)) return json({ error: "Job not found." }, 404, headers);
     const row = await env.DB.prepare("SELECT id, status, progress, stage, result_json, error, created_at, updated_at FROM jobs WHERE id = ?").bind(jobId).first();
     if (!row) return json({ error: "Job not found." }, 404, headers);
     return json({ ...row, result: row.result_json ? JSON.parse(row.result_json) : null }, 200, headers);
@@ -181,6 +293,7 @@ async function handle(request, env) {
   const clipMatch = url.pathname.match(/^\/api\/jobs\/([0-9a-f-]{36})\/clips\/(\d+)$/i);
   if (clipMatch && request.method === "GET") {
     if (!env.DB || !env.MEDIA) return json({ error: "Clip storage is not configured." }, 503, headers);
+    if (!await ownsJob(env, auth, clipMatch[1])) return json({ error: "Job not found." }, 404, headers);
     const row = await env.DB.prepare("SELECT result_json, status FROM jobs WHERE id = ?").bind(clipMatch[1]).first();
     if (!row || row.status !== "complete" || !row.result_json) return json({ error: "Clip is not ready." }, 404, headers);
     const result = JSON.parse(row.result_json);

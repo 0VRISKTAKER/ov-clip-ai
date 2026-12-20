@@ -12,8 +12,8 @@ OV CLIP AI is being built toward a complete creator workflow: authorized video i
 - Clip ranking is transcript-based heuristic scoring, not full multimodal understanding.
 - worker/ contains D1/R2/Queue orchestration, authenticated processor callbacks and private clip delivery. The Cloudflare Worker is not yet deployed with its required resources and secrets.
 - processor/ contains a containerized FFmpeg + faster-whisper CPU processor. The Render service ov-clip-ai-processor is deployed and its health endpoint responds, but R2 credentials, callback secrets and a real job run have not been configured or verified.
-- The PWA is not yet wired to the cloud processor. There is no secure end-user sign-in flow; do not put a shared API token in public browser code.
-- YouTube, Twitch and Kick watch-page ingestion is not implemented. Only creator-authorized platform integrations that comply with platform terms can be added; direct video-file URLs are a separate limited path.
+- The PWA cloud workflow is wired to the Worker and Render processor in source. The latest branch adds automatic, short-lived guest sessions and per-session upload/job ownership; this branch still needs deployment and end-to-end validation. The browser never needs the server API token.
+- Link imports now go through the backend instead of Safari, but direct-file import still requires an explicit `IMPORT_HOSTS` allowlist. Official creator-authorized YouTube/Twitch/Kick/TikTok/Instagram source adapters are not implemented. No platform access controls are bypassed.
 - Current backend ranking is transcript heuristic, captions now use word-level karaoke highlighting in the cloud processor, and framing is center crop/pad. There is no timeline editor, animated caption system, visual subject tracking or publishing integration yet.
 - No feature is considered production-ready until it has passed end-to-end testing on an iPhone and produced a verified playable output.
 
