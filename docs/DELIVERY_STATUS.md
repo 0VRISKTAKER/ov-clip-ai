@@ -17,7 +17,7 @@ Updated: 2026-12-19
 | Direct video-file URL intake | App now routes link imports to the backend; direct-file hosts still require `IMPORT_HOSTS` allowlisting and real testing |
 | YouTube/Twitch/Kick authenticated imports | Not implemented; official creator-authorized source adapters are still required |
 | Cloud API and job orchestration | Worker source is connected to D1/R2/Queue; latest guest-session changes require Worker deployment and a real end-to-end test |
-| Secure end-user authentication | Automatic guest-session implementation added on feature branch; 30-day session tokens, per-session upload/job ownership and a 5-job daily guest limit; deployment and security testing pending |
+| Secure end-user authentication | Automatic guest-session implementation added on feature branch; 30-day session tokens, per-session upload/job ownership, 5 uploads per day (300 GiB total), and 5 processing jobs per day; deployment and security testing pending |
 | CPU FFmpeg + Whisper processor | Render service is deployed and its /health endpoint returns HTTP 200; storage credentials, callback configuration and real job execution are not configured or end-to-end tested |
 | Multimodal moment analysis | Not implemented; current ranking combines transcript heuristics with coarse scene-change counts only |
 | Timeline editor | Not implemented |
