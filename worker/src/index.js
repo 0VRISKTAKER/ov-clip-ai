@@ -1,4 +1,4 @@
-const MAX_UPLOAD_BYTES = 5 * 1024 * 1024 * 1024 * 1024;
+const MAX_UPLOAD_BYTES = 150 * 1024 * 1024 * 1024;
 const MAX_SINGLE_UPLOAD_BYTES = 100 * 1024 * 1024;
 const MAX_MULTIPART_PARTS = 10000;
 const ID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
@@ -98,7 +98,7 @@ async function handle(request, env) {
     try { body = await request.json(); } catch { return json({ error: "Expected upload metadata." }, 400, headers); }
     const size = Number(body.size), type = String(body.contentType || "");
     if (!type.toLowerCase().startsWith("video/")) return json({ error: "Upload must be a video file." }, 415, headers);
-    if (!Number.isSafeInteger(size) || size <= 0 || size > MAX_UPLOAD_BYTES) return json({ error: "Video exceeds the 5 TB storage limit." }, 413, headers);
+    if (!Number.isSafeInteger(size) || size <= 0 || size > MAX_UPLOAD_BYTES) return json({ error: "Video exceeds the 150 GiB upload limit." }, 413, headers);
     const objectId = id(), objectKey = `uploads/${objectId}`;
     const upload = await env.MEDIA.createMultipartUpload(objectKey, { httpMetadata: { contentType: type } });
     return json({ objectId, objectKey, uploadId: upload.uploadId, size }, 201, headers);
