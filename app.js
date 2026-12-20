@@ -31,7 +31,7 @@ const fmt=n=>{n=Math.max(0,Math.floor(n||0));return Math.floor(n/60)+":"+String(
 function progress(p,t,d){ui.progress.classList.remove("hidden");ui.bar.style.width=p+"%";ui.pct.textContent=Math.round(p)+"%";ui.title.textContent=t;ui.detail.textContent=d}
 function error(s){ui.error.textContent=s;ui.error.classList.remove("hidden")}
 function clearError(){ui.error.classList.add("hidden");ui.error.textContent=""}
-function busy(v){state.busy=v;ui.create.disabled=v;ui.create.textContent=v?"Working…":"✦ Analyze video & find clips"}
+function busy(v){state.busy=v;ui.create.disabled=v;ui.create.textContent=v?"Working…":"✦ Find my best clips"}
 function clearSourceSelection(){
  if(state.url)URL.revokeObjectURL(state.url);
  state.url=null;state.file=null;state.duration=0;state.clips=[];state.transcript=[];state.remoteObjectKey=null;state.remoteName=null;
