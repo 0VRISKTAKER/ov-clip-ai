@@ -495,3 +495,22 @@ test("job settings validate caption style and placement", async () => {
   assert.equal(storedSettings.captionStyle, "minimal");
   assert.equal(storedSettings.captionPosition, "top");
 });
+
+
+test("job settings validate caption style and placement", async () => {
+  let storedSettings;
+  const env = {
+    API_TOKEN: "api-secret",
+    DB: { prepare() { return { bind(...args) { return { run: async () => { storedSettings = JSON.parse(args[2]); return { meta: { changes: 1 } }; } }; } }; } },
+    MEDIA: { head: async () => ({ size: 100 }) },
+    JOBS: { send: async () => {} }
+  };
+  const response = await worker.fetch(new Request("https://api.example.test/api/jobs", {
+    method: "POST",
+    headers: { "content-type": "application/json", authorization: "Bearer api-secret" },
+    body: JSON.stringify({ objectKey: "uploads/123e4567-e89b-12d3-a456-426614174000", settings: { captionStyle: "minimal", captionPosition: "top" } })
+  }), env);
+  assert.equal(response.status, 202);
+  assert.equal(storedSettings.captionStyle, "minimal");
+  assert.equal(storedSettings.captionPosition, "top");
+});
