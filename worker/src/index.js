@@ -28,10 +28,31 @@ function constantTimeEqual(a, b) {
   for (let i = 0; i < a.length; i++) mismatch |= a.charCodeAt(i) ^ b.charCodeAt(i);
   return mismatch === 0;
 }
-function authorized(request, env) {
-  const expected = env.API_TOKEN;
+async function sha256Hex(value) {
+  const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(value));
+  return Array.from(new Uint8Array(digest), byte => byte.toString(16).padStart(2, "0")).join("");
+}
+async function authorize(request, env) {
   const actual = request.headers.get("Authorization") || "";
-  return !!expected && constantTimeEqual(actual, `Bearer ${expected}`);
+  if (env.API_TOKEN && constantTimeEqual(actual, `Bearer ${env.API_TOKEN}`)) return { admin: true };
+  if (!env.DB || !actual.startsWith("Bearer ")) return null;
+  const tokenHash = await sha256Hex(actual.slice(7));
+  const row = await env.DB.prepare("SELECT token_hash FROM guest_sessions WHERE token_hash = ? AND expires_at > datetime('now')").bind(tokenHash).first();
+  return row ? { admin: false, sessionHash: tokenHash } : null;
+}
+async function ownsUpload(env, auth, objectId, uploadId = null) {
+  if (auth.admin) return true;
+  if (!auth.sessionHash) return false;
+  const row = uploadId
+    ? await env.DB.prepare("SELECT object_id FROM upload_sessions WHERE object_id = ? AND session_hash = ? AND upload_id = ?").bind(objectId, auth.sessionHash, uploadId).first()
+    : await env.DB.prepare("SELECT object_id FROM upload_sessions WHERE object_id = ? AND session_hash = ? AND completed = 1").bind(objectId, auth.sessionHash).first();
+  return !!row;
+}
+async function ownsJob(env, auth, jobId) {
+  if (auth.admin) return true;
+  if (!auth.sessionHash) return false;
+  const row = await env.DB.prepare("SELECT job_id FROM job_sessions WHERE job_id = ? AND session_hash = ?").bind(jobId, auth.sessionHash).first();
+  return !!row;
 }
 function id() { return crypto.randomUUID(); }
 function safeId(value) { return ID_RE.test(value || ""); }
@@ -62,6 +83,24 @@ async function handle(request, env) {
       mediaProcessorConfigured: !!env.PROCESSOR_URL
     }, 200, headers);
   }
+  if (url.pathname === "/api/session" && request.method === "POST") {
+    if (!env.DB || !env.API_TOKEN) return json({ error: "Guest sessions are not configured on the server." }, 503, headers);
+    await env.DB.prepare("CREATE TABLE IF NOT EXISTS guest_sessions (token_hash TEXT PRIMARY KEY, ip_hash TEXT NOT NULL, created_at TEXT NOT NULL, expires_at TEXT NOT NULL)").run();
+    await env.DB.prepare("CREATE INDEX IF NOT EXISTS guest_sessions_ip_created ON guest_sessions(ip_hash, created_at)").run();
+    await env.DB.prepare("CREATE TABLE IF NOT EXISTS upload_sessions (object_id TEXT PRIMARY KEY, session_hash TEXT NOT NULL, upload_id TEXT NOT NULL, size INTEGER NOT NULL DEFAULT 0, completed INTEGER NOT NULL DEFAULT 0, created_at TEXT NOT NULL)").run();
+    await env.DB.prepare("CREATE TABLE IF NOT EXISTS job_sessions (job_id TEXT PRIMARY KEY, session_hash TEXT NOT NULL, created_at TEXT NOT NULL)").run();
+    const ip = request.headers.get("CF-Connecting-IP") || "unknown";
+    const ipHash = await sha256Hex(env.API_TOKEN + ":" + ip);
+    const recent = await env.DB.prepare("SELECT COUNT(*) AS count FROM guest_sessions WHERE ip_hash = ? AND created_at > datetime('now', '-1 day')").bind(ipHash).first();
+    if (Number(recent?.count || 0) >= 30) return json({ error: "Too many guest sessions from this network. Try again later." }, 429, headers);
+    const bytes = new Uint8Array(32);
+    crypto.getRandomValues(bytes);
+    const sessionToken = Array.from(bytes, byte => byte.toString(16).padStart(2, "0")).join("");
+    const tokenHash = await sha256Hex(sessionToken);
+    const expiresAt = new Date(Date.now() + 30 * 24 * 60 * 60 * 1000).toISOString();
+    await env.DB.prepare("INSERT INTO guest_sessions (token_hash, ip_hash, created_at, expires_at) VALUES (?, ?, datetime('now'), ?)").bind(tokenHash, ipHash, expiresAt).run();
+    return json({ sessionToken, expiresAt, mode: "guest" }, 201, headers);
+  }
   const callbackMatch = url.pathname.match(/^\/internal\/jobs\/([0-9a-f-]{36})\/complete$/i);
   if (callbackMatch && request.method === "POST") {
     if (!env.PROCESSOR_CALLBACK_TOKEN || !constantTimeEqual(request.headers.get("Authorization") || "", "Bearer " + env.PROCESSOR_CALLBACK_TOKEN)) return json({ error: "Unauthorized processor callback." }, 401, headers);
@@ -78,7 +117,8 @@ async function handle(request, env) {
     if (!changed.meta?.changes) return json({ error: "Job not found." }, 404, headers);
     return json({ ok: true }, 200, headers);
   }
-  if (!authorized(request, env)) return json({ error: "Unauthorized. Configure your private API token." }, 401, headers);
+  const auth = await authorize(request, env);
+  if (!auth) return json({ error: "Guest session expired. Reopen the app to reconnect." }, 401, headers);
   if (url.pathname === "/api/uploads" && request.method === "POST") {
     if (!env.MEDIA) return json({ error: "Media storage is not configured." }, 503, headers);
     const type = request.headers.get("Content-Type") || "";
@@ -88,6 +128,7 @@ async function handle(request, env) {
     const objectId = id();
     const objectKey = `uploads/${objectId}`;
     await env.MEDIA.put(objectKey, request.body, { httpMetadata: { contentType: type } });
+    if (!auth.admin) await env.DB.prepare("INSERT INTO upload_sessions (object_id, session_hash, upload_id, size, completed, created_at) VALUES (?, ?, ?, ?, 1, datetime('now'))").bind(objectId, auth.sessionHash, objectId, length).run();
     return json({ uploadId: objectId, objectKey, bytes: length }, 201, headers);
   }
 
@@ -101,6 +142,7 @@ async function handle(request, env) {
     if (!Number.isSafeInteger(size) || size <= 0 || size > MAX_UPLOAD_BYTES) return json({ error: "Video exceeds the 150 GiB upload limit." }, 413, headers);
     const objectId = id(), objectKey = `uploads/${objectId}`;
     const upload = await env.MEDIA.createMultipartUpload(objectKey, { httpMetadata: { contentType: type } });
+    if (!auth.admin) await env.DB.prepare("INSERT INTO upload_sessions (object_id, session_hash, upload_id, size, completed, created_at) VALUES (?, ?, ?, ?, 0, datetime('now'))").bind(objectId, auth.sessionHash, upload.uploadId, size).run();
     return json({ objectId, objectKey, uploadId: upload.uploadId, size }, 201, headers);
   }
   const partMatch = url.pathname.match(/^\/api\/uploads\/([0-9a-f-]{36})\/parts\/(\d+)$/i);
@@ -109,6 +151,7 @@ async function handle(request, env) {
     const partNumber = Number(partMatch[2]), uploadId = url.searchParams.get("uploadId") || "";
     const objectKey = `uploads/${partMatch[1]}`;
     if (!uploadId || !Number.isInteger(partNumber) || partNumber < 1 || partNumber > MAX_MULTIPART_PARTS) return json({ error: "Invalid multipart upload part." }, 400, headers);
+    if (!await ownsUpload(env, auth, partMatch[1], uploadId)) return json({ error: "Upload session not found." }, 404, headers);
     const part = await env.MEDIA.resumeMultipartUpload(objectKey, uploadId).uploadPart(partNumber).upload(request.body);
     return json({ partNumber: part.partNumber, etag: part.etag }, 200, headers);
   }
@@ -121,7 +164,9 @@ async function handle(request, env) {
     const parts = body.parts.map((part, index) => ({ partNumber: Number(part.partNumber), etag: String(part.etag || "") }));
     if (parts.some((part, index) => !Number.isInteger(part.partNumber) || part.partNumber !== index + 1 || !part.etag)) return json({ error: "Upload parts are incomplete or out of order." }, 400, headers);
     const objectKey = `uploads/${completeMatch[1]}`;
+    if (!await ownsUpload(env, auth, completeMatch[1], body.uploadId)) return json({ error: "Upload session not found." }, 404, headers);
     const completed = await env.MEDIA.resumeMultipartUpload(objectKey, body.uploadId).complete(parts);
+    if (!auth.admin) await env.DB.prepare("UPDATE upload_sessions SET completed = 1 WHERE object_id = ? AND session_hash = ?").bind(completeMatch[1], auth.sessionHash).run();
     return json({ objectKey, bytes: completed.size || null, uploaded: true }, 200, headers);
   }
 
@@ -140,9 +185,10 @@ async function handle(request, env) {
     const type = (response.headers.get("Content-Type") || "").split(";")[0].toLowerCase();
     const size = Number(response.headers.get("Content-Length") || 0);
     if (!type.startsWith("video/")) return json({ error: "URL did not return a video content type." }, 415, headers);
-    if (!size || size > MAX_UPLOAD_BYTES) return json({ error: "Direct imports must declare a size under 100 MB." }, 413, headers);
+    if (!size || size > MAX_UPLOAD_BYTES) return json({ error: "Direct imports must declare a size no greater than 150 GiB." }, 413, headers);
     const objectId = id(), objectKey = `uploads/${objectId}`;
     await env.MEDIA.put(objectKey, response.body, { httpMetadata: { contentType: type } });
+    if (!auth.admin) await env.DB.prepare("INSERT INTO upload_sessions (object_id, session_hash, upload_id, size, completed, created_at) VALUES (?, ?, ?, ?, 1, datetime('now'))").bind(objectId, auth.sessionHash, objectId, size).run();
     return json({ uploadId: objectId, objectKey, bytes: size, sourceHost: source.hostname }, 201, headers);
   }
 
@@ -153,6 +199,12 @@ async function handle(request, env) {
     if (!body || typeof body !== "object" || Array.isArray(body)) return json({ error: "Expected a JSON object." }, 400, headers);
     const objectKey = String(body.objectKey || "");
     if (!UPLOAD_KEY_RE.test(objectKey)) return json({ error: "A valid uploaded media object ID is required." }, 422, headers);
+    const objectId = objectKey.slice("uploads/".length);
+    if (!await ownsUpload(env, auth, objectId)) return json({ error: "This upload does not belong to your guest session." }, 403, headers);
+    if (!auth.admin) {
+      const usage = await env.DB.prepare("SELECT COUNT(*) AS count FROM job_sessions WHERE session_hash = ? AND created_at > datetime('now', '-1 day')").bind(auth.sessionHash).first();
+      if (Number(usage?.count || 0) >= 5) return json({ error: "Your free guest limit is 5 processing jobs per 24 hours." }, 429, headers);
+    }
     const object = await env.MEDIA.head(objectKey);
     if (!object) return json({ error: "Uploaded media was not found." }, 404, headers);
     const jobId = id();
@@ -166,6 +218,7 @@ async function handle(request, env) {
       momentTypes: Array.isArray(body.settings?.momentTypes) ? body.settings.momentTypes.slice(0, 8).map(x => String(x).slice(0, 24)) : ["best-overall"]
     };
     await env.DB.prepare("INSERT INTO jobs (id, object_key, status, settings_json, created_at, updated_at) VALUES (?, ?, 'queued', ?, datetime('now'), datetime('now'))").bind(jobId, objectKey, JSON.stringify(settings)).run();
+    if (!auth.admin) await env.DB.prepare("INSERT INTO job_sessions (job_id, session_hash, created_at) VALUES (?, ?, datetime('now'))").bind(jobId, auth.sessionHash).run();
     await env.JOBS.send({ jobId, objectKey, settings });
     return json({ jobId, status: "queued" }, 202, headers);
   }
@@ -174,6 +227,7 @@ async function handle(request, env) {
   if (match && request.method === "GET") {
     if (!env.DB) return json({ error: "Database is not configured." }, 503, headers);
     const jobId = match[1];
+    if (!await ownsJob(env, auth, jobId)) return json({ error: "Job not found." }, 404, headers);
     const row = await env.DB.prepare("SELECT id, status, progress, stage, result_json, error, created_at, updated_at FROM jobs WHERE id = ?").bind(jobId).first();
     if (!row) return json({ error: "Job not found." }, 404, headers);
     return json({ ...row, result: row.result_json ? JSON.parse(row.result_json) : null }, 200, headers);
@@ -181,6 +235,7 @@ async function handle(request, env) {
   const clipMatch = url.pathname.match(/^\/api\/jobs\/([0-9a-f-]{36})\/clips\/(\d+)$/i);
   if (clipMatch && request.method === "GET") {
     if (!env.DB || !env.MEDIA) return json({ error: "Clip storage is not configured." }, 503, headers);
+    if (!await ownsJob(env, auth, clipMatch[1])) return json({ error: "Job not found." }, 404, headers);
     const row = await env.DB.prepare("SELECT result_json, status FROM jobs WHERE id = ?").bind(clipMatch[1]).first();
     if (!row || row.status !== "complete" || !row.result_json) return json({ error: "Clip is not ready." }, 404, headers);
     const result = JSON.parse(row.result_json);
