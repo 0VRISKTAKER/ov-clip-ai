@@ -193,7 +193,7 @@ test("direct imports reject redirects instead of following them", async () => {
       body: JSON.stringify({ url: "https://media.example/video.mp4" })
     }), env);
     assert.equal(response.status, 422);
-    assert.match((await response.json()).error, /Redirects are not accepted/);
+    assert.match((await response.json()).error, /not enabled for direct media import/);
   } finally {
     globalThis.fetch = originalFetch;
   }
@@ -335,7 +335,7 @@ test("direct video imports stream into private R2 multipart storage", async () =
   let completed = false;
   globalThis.fetch = async () => new Response(new Uint8Array([1, 2, 3, 4]), {
     status: 200,
-    headers: { "content-type": "video/mp4" }
+    headers: { "content-type": "video/mp4", "content-length": "4" }
   });
   try {
     const env = {
@@ -404,4 +404,75 @@ test("guest upload quotas are enforced before creating R2 uploads", async () => 
   }), env);
   assert.equal(response.status, 429);
   assert.equal(storageCreated, false);
+});
+
+
+test("direct imports follow redirects only when every destination is allowlisted", async () => {
+  const originalFetch = globalThis.fetch;
+  const visited = [];
+  let uploaded = false;
+  globalThis.fetch = async url => {
+    visited.push(String(url));
+    if (visited.length === 1) return new Response(null, {
+      status: 302,
+      headers: { Location: "https://cdn.media.example/final.mp4" }
+    });
+    return new Response(new Uint8Array([1, 2, 3, 4]), {
+      status: 200,
+      headers: { "content-type": "video/mp4", "content-length": "4" }
+    });
+  };
+  try {
+    const env = {
+      API_TOKEN: "api-secret",
+      IMPORT_HOSTS: "media.example,*.media.example",
+      MEDIA: {
+        async createMultipartUpload() {
+          return {
+            uploadPart(partNumber) {
+              return { upload: async bytes => ({ partNumber, etag: "etag-" + partNumber }) };
+            },
+            async complete() { uploaded = true; },
+            async abort() {}
+          };
+        }
+      }
+    };
+    const response = await worker.fetch(new Request("https://api.example.test/api/imports/direct", {
+      method: "POST",
+      headers: { "content-type": "application/json", authorization: "Bearer api-secret" },
+      body: JSON.stringify({ url: "https://media.example/video.mp4" })
+    }), env);
+    assert.equal(response.status, 201);
+    assert.equal(visited.length, 2);
+    assert.equal(uploaded, true);
+    assert.equal((await response.json()).sourceHost, "cdn.media.example");
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
+test("direct imports require a declared size and reject over-quota sources before storage", async () => {
+  const originalFetch = globalThis.fetch;
+  let storageCreated = false;
+  globalThis.fetch = async () => new Response(new Uint8Array([1, 2, 3]), {
+    status: 200,
+    headers: { "content-type": "video/mp4" }
+  });
+  try {
+    const env = {
+      API_TOKEN: "api-secret",
+      IMPORT_HOSTS: "media.example",
+      MEDIA: { async createMultipartUpload() { storageCreated = true; throw new Error("must not start"); } }
+    };
+    const response = await worker.fetch(new Request("https://api.example.test/api/imports/direct", {
+      method: "POST",
+      headers: { "content-type": "application/json", authorization: "Bearer api-secret" },
+      body: JSON.stringify({ url: "https://media.example/video.mp4" })
+    }), env);
+    assert.equal(response.status, 411);
+    assert.equal(storageCreated, false);
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
 });
