@@ -29,6 +29,13 @@ class Job(BaseModel):
     jobId:str=Field(pattern=r"^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}$")
     objectKey:str=Field(pattern=r"^uploads/[0-9a-fA-F-]{36}$",max_length=64)
     settings:Settings
+class ClipRenderRequest(BaseModel):
+    jobId:str=Field(pattern=r"^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}$")
+    objectKey:str=Field(pattern=r"^uploads/[0-9a-fA-F-]{36}$",max_length=64)
+    clipIndex:int=Field(ge=0,le=9)
+    start:float=Field(ge=0)
+    end:float=Field(gt=0)
+    settings:Settings
 
 REQUIRED_CONFIG=("PROCESSOR_TOKEN","PROCESSOR_CALLBACK_URL","PROCESSOR_CALLBACK_TOKEN","R2_ENDPOINT","R2_ACCESS_KEY_ID","R2_SECRET_ACCESS_KEY","R2_BUCKET")
 
@@ -121,6 +128,45 @@ def process(job):
         update(jid,status="complete",progress=100,stage="complete",result=result)
         callback(jid,{"status":"complete","progress":100,"stage":"complete","result":result})
 
+@app.post("/jobs/{jid}/clips/{clip_index}/render")
+def render_edited_clip(jid:str,clip_index:int,body:ClipRenderRequest,authorization:str|None=Header(default=None)):
+    auth(authorization)
+    if jid != body.jobId or clip_index != body.clipIndex:
+        raise HTTPException(400,"Render identifiers do not match.")
+    if body.end - body.start < 3:
+        raise HTTPException(422,"A clip must be at least 3 seconds long.")
+    missing=missing_config()
+    if missing:
+        raise HTTPException(503,"Processor is not configured: "+", ".join(missing))
+    store=s3(); bucket=os.environ["R2_BUCKET"]
+    with tempfile.TemporaryDirectory() as td:
+        root=Path(td); src=root/"source"
+        store.download_file(bucket,body.objectKey,str(src))
+        probe=subprocess.run(["ffprobe","-v","error","-show_entries","format=duration","-of","csv=p=0",str(src)],capture_output=True,text=True,timeout=30)
+        if probe.returncode:
+            raise HTTPException(422,"The original video is no longer readable.")
+        duration=float(probe.stdout.strip())
+        if body.end > duration:
+            raise HTTPException(422,"Trim end exceeds the source video duration.")
+        transcript_key=f"outputs/{jid}/transcript.json"
+        transcript_obj=store.get_object(Bucket=bucket,Key=transcript_key)
+        transcript=json.loads(transcript_obj["Body"].read().decode("utf-8")).get("segments",[])
+        ratio=body.settings.aspectRatio
+        if ratio=="9:16":
+            fx=body.settings.focalX/100; fy=body.settings.focalY/100
+            vf=f"scale=720:1280:force_original_aspect_ratio=increase,crop=720:1280:(iw-ow)*{fx:.3f}:(ih-oh)*{fy:.3f}"; dims=[720,1280]
+        elif ratio=="1:1":
+            fx=body.settings.focalX/100; fy=body.settings.focalY/100
+            vf=f"scale=1080:1080:force_original_aspect_ratio=increase,crop=1080:1080:(iw-ow)*{fx:.3f}:(ih-oh)*{fy:.3f}"; dims=[1080,1080]
+        else:
+            vf="scale=1280:720:force_original_aspect_ratio=decrease,pad=1280:720:(ow-iw)/2:(oh-ih)/2"; dims=[1280,720]
+        ass=root/"captions.ass"
+        ass.write_text(build_ass_captions(transcript,body.start,body.end,ratio,body.settings.captionStyle,body.settings.captionPosition),encoding="utf-8")
+        clip=root/"edited.mp4"
+        ffmpeg(["ffmpeg","-y","-ss",str(body.start),"-i",str(src),"-t",str(body.end-body.start),"-vf",vf+f",subtitles=filename='{ass}'","-c:v","libx264","-preset",os.getenv("FFMPEG_PRESET","veryfast"),"-crf","23","-af","loudnorm=I=-16:TP=-1.5:LRA=11","-c:a","aac","-b:a","128k","-movflags","+faststart",str(clip)])
+        key=f"outputs/{jid}/edited-{clip_index+1}-{int(body.start*10)}-{int(body.end*10)}.mp4"
+        store.upload_file(str(clip),bucket,key,ExtraArgs={"ContentType":"video/mp4"})
+        return {"ok":True,"objectKey":key,"width":dims[0],"height":dims[1],"duration":round(body.end-body.start,2)}
 @app.get("/health")
 def health():
     missing=missing_config()
