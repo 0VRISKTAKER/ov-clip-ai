@@ -514,3 +514,75 @@ test("job settings validate caption style and placement", async () => {
   assert.equal(storedSettings.captionStyle, "minimal");
   assert.equal(storedSettings.captionPosition, "top");
 });
+
+
+test("owned clip edits are rendered from the processor using validated trim bounds", async () => {
+  const jobId = "123e4567-e89b-12d3-a456-426614174000";
+  let processorUrl = "";
+  let processorBody = null;
+  const originalFetch = globalThis.fetch;
+  globalThis.fetch = async (url, init) => {
+    processorUrl = String(url);
+    processorBody = JSON.parse(init.body);
+    assert.equal(init.headers.authorization, "Bearer processor-secret");
+    return new Response(JSON.stringify({ ok: true, objectKey: "outputs/" + jobId + "/edited-1.mp4" }), {
+      status: 200, headers: { "content-type": "application/json" }
+    });
+  };
+  try {
+    const env = {
+      API_TOKEN: "api-secret",
+      PROCESSOR_URL: "https://processor.example.test/",
+      PROCESSOR_TOKEN: "processor-secret",
+      DB: {
+        prepare(sql) {
+          return { bind() { return { first: async () => ({
+            object_key: "uploads/123e4567-e89b-12d3-a456-426614174001",
+            settings_json: JSON.stringify({ aspectRatio: "9:16", captionStyle: "bold", captionPosition: "bottom" }),
+            result_json: JSON.stringify({ sourceDuration: 100, clips: [{ objectKey: "outputs/" + jobId + "/clip-1.mp4" }] }),
+            status: "complete"
+          }) }; } };
+        }
+      },
+      MEDIA: { get: async () => ({ body: new Response("rendered-mp4").body, size: 12 }) }
+    };
+    const response = await worker.fetch(new Request("https://api.example.test/api/jobs/" + jobId + "/clips/0/render", {
+      method: "POST",
+      headers: { authorization: "Bearer api-secret", "content-type": "application/json" },
+      body: JSON.stringify({ start: 12.5, end: 42.5 })
+    }), env);
+    assert.equal(response.status, 200);
+    assert.equal(await response.text(), "rendered-mp4");
+    assert.equal(processorUrl, "https://processor.example.test/jobs/" + jobId + "/clips/0/render");
+    assert.equal(processorBody.start, 12.5);
+    assert.equal(processorBody.end, 42.5);
+    assert.equal(processorBody.objectKey, "uploads/123e4567-e89b-12d3-a456-426614174001");
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
+test("clip edit rejects trim ranges outside the original video", async () => {
+  const jobId = "123e4567-e89b-12d3-a456-426614174000";
+  let processorCalled = false;
+  const originalFetch = globalThis.fetch;
+  globalThis.fetch = async () => { processorCalled = true; return new Response("unexpected"); };
+  try {
+    const env = {
+      API_TOKEN: "api-secret", PROCESSOR_URL: "https://processor.example.test", PROCESSOR_TOKEN: "processor-secret",
+      DB: { prepare() { return { bind() { return { first: async () => ({
+        object_key: "uploads/123e4567-e89b-12d3-a456-426614174001", settings_json: "{}",
+        result_json: JSON.stringify({ sourceDuration: 30, clips: [{ objectKey: "outputs/" + jobId + "/clip-1.mp4" }] }),
+        status: "complete"
+      }) }; } }; } }
+    };
+    const response = await worker.fetch(new Request("https://api.example.test/api/jobs/" + jobId + "/clips/0/render", {
+      method: "POST", headers: { authorization: "Bearer api-secret", "content-type": "application/json" },
+      body: JSON.stringify({ start: 20, end: 35 })
+    }), env);
+    assert.equal(response.status, 422);
+    assert.equal(processorCalled, false);
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
