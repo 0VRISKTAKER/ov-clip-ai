@@ -35,9 +35,20 @@ jobs:
         run: |
           set -euo pipefail
 
-          session_json=$(curl --retry 3 --retry-delay 2 -fsS \
+          health_json=$(curl --retry 2 --retry-delay 1 -fsS "$API_BASE/api/health")
+          echo "Live API health:"
+          echo "$health_json" | jq .
+
+          session_response=$(curl --retry 3 --retry-delay 2 -sS -w '\n%{http_code}' \
             -X POST "$API_BASE/api/session" \
             -H "Content-Type: application/json" -d '{}')
+          session_code=$(echo "$session_response" | tail -n 1)
+          session_json=$(echo "$session_response" | sed '$d')
+          if [ "$session_code" != "201" ]; then
+            echo "Guest session endpoint returned HTTP $session_code:"
+            echo "$session_json"
+            exit 1
+          fi
           token=$(echo "$session_json" | jq -er '.sessionToken')
 
           size=$(stat -c%s smoke-test.mp4)
