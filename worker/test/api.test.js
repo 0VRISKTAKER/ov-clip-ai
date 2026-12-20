@@ -281,3 +281,48 @@ test("job settings accept only supported clip counts", async () => {
   assert.equal(response.status, 202);
   assert.equal(storedSettings.clipCount, 8);
 });
+
+
+test("guest sessions are issued automatically and only hashes are stored", async () => {
+  const inserts = [];
+  const env = {
+    API_TOKEN: "server-only-secret",
+    DB: {
+      prepare(sql) {
+        return {
+          bind(...args) {
+            return {
+              run: async () => { inserts.push({ sql, args }); return { meta: { changes: 1 } }; },
+              first: async () => ({ count: 0 })
+            };
+          }
+        };
+      }
+    }
+  };
+  const response = await worker.fetch(new Request("https://api.example.test/api/session", {
+    method: "POST",
+    headers: { "CF-Connecting-IP": "203.0.113.10" }
+  }), env);
+  assert.equal(response.status, 201);
+  const body = await response.json();
+  assert.equal(body.mode, "guest");
+  assert.equal(body.sessionToken.length, 64);
+  assert.ok(body.expiresAt);
+  assert.ok(inserts.some(item => item.sql.includes("INSERT INTO guest_sessions")));
+  assert.ok(!inserts.some(item => item.args.includes(body.sessionToken)));
+});
+
+test("expired or unknown guest sessions cannot access private APIs", async () => {
+  const env = {
+    DB: {
+      prepare() {
+        return { bind() { return { first: async () => null }; } };
+      }
+    }
+  };
+  const response = await worker.fetch(new Request("https://api.example.test/api/jobs", {
+    headers: { authorization: "Bearer not-a-valid-guest-session" }
+  }), env);
+  assert.equal(response.status, 401);
+});
