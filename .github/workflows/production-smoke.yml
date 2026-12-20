@@ -1,0 +1,114 @@
+name: Production video pipeline smoke test
+
+on:
+  push:
+    branches:
+      - "e2e-smoke/**"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  production-video-smoke:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Install FFmpeg
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y ffmpeg jq
+
+      - name: Generate a small synthetic test video
+        run: |
+          ffmpeg -hide_banner -loglevel error -y \
+            -f lavfi -i "testsrc2=size=480x854:rate=24:duration=18" \
+            -f lavfi -i "sine=frequency=440:duration=18" \
+            -shortest -c:v libx264 -preset ultrafast -pix_fmt yuv420p \
+            -c:a aac -b:a 96k -movflags +faststart smoke-test.mp4
+          test -s smoke-test.mp4
+          ffprobe -v error -show_entries format=duration -of csv=p=0 smoke-test.mp4
+
+      - name: Upload, process, and verify an exported clip
+        env:
+          API_BASE: https://ov-clip-ai-api.oovarious.workers.dev
+        run: |
+          set -euo pipefail
+
+          session_json=$(curl --retry 3 --retry-delay 2 -fsS \
+            -X POST "$API_BASE/api/session" \
+            -H "Content-Type: application/json" -d '{}')
+          token=$(echo "$session_json" | jq -er '.sessionToken')
+
+          size=$(stat -c%s smoke-test.mp4)
+          upload_json=$(curl --retry 3 --retry-delay 2 -fsS \
+            -X POST "$API_BASE/api/uploads/multipart" \
+            -H "Authorization: Bearer $token" \
+            -H "Content-Type: application/json" \
+            -d "{\"size\":$size,\"contentType\":\"video/mp4\"}")
+          object_id=$(echo "$upload_json" | jq -er '.objectId')
+          object_key=$(echo "$upload_json" | jq -er '.objectKey')
+          upload_id=$(echo "$upload_json" | jq -er '.uploadId')
+
+          part_json=$(curl --retry 3 --retry-delay 2 -fsS \
+            -X PUT "$API_BASE/api/uploads/$object_id/parts/1?uploadId=$upload_id" \
+            -H "Authorization: Bearer $token" \
+            -H "Content-Type: application/octet-stream" \
+            --data-binary @smoke-test.mp4)
+          etag=$(echo "$part_json" | jq -er '.etag')
+
+          curl --retry 3 --retry-delay 2 -fsS \
+            -X POST "$API_BASE/api/uploads/$object_id/complete" \
+            -H "Authorization: Bearer $token" \
+            -H "Content-Type: application/json" \
+            -d "{\"uploadId\":\"$upload_id\",\"parts\":[{\"partNumber\":1,\"etag\":\"$etag\"}]}"
+
+          job_json=$(curl --retry 3 --retry-delay 2 -fsS \
+            -X POST "$API_BASE/api/jobs" \
+            -H "Authorization: Bearer $token" \
+            -H "Content-Type: application/json" \
+            -d "{\"objectKey\":\"$object_key\",\"settings\":{\"clipLength\":15,\"clipCount\":3,\"aspectRatio\":\"9:16\",\"language\":\"auto\",\"momentTypes\":[\"all\"],\"captionStyle\":\"bold\",\"captionPosition\":\"bottom\"}}")
+          job_id=$(echo "$job_json" | jq -er '.jobId')
+          echo "Created production smoke-test job: $job_id"
+
+          completed=false
+          for attempt in $(seq 1 150); do
+            status_json=$(curl --retry 2 --retry-delay 1 -fsS \
+              "$API_BASE/api/jobs/$job_id" \
+              -H "Authorization: Bearer $token")
+            status=$(echo "$status_json" | jq -r '.status // "unknown"')
+            progress=$(echo "$status_json" | jq -r '.progress // 0')
+            stage=$(echo "$status_json" | jq -r '.stage // "unknown"')
+            echo "Attempt $attempt: status=$status progress=$progress stage=$stage"
+
+            if [ "$status" = "complete" ]; then
+              completed=true
+              break
+            fi
+            if [ "$status" = "failed" ] || [ "$status" = "blocked" ] || [ "$status" = "cancelled" ]; then
+              echo "$status_json" | jq .
+              exit 1
+            fi
+            sleep 10
+          done
+
+          if [ "$completed" != "true" ]; then
+            echo "Timed out waiting for production processing."
+            exit 1
+          fi
+
+          clip_count=$(echo "$status_json" | jq -er '.result.clips | length')
+          test "$clip_count" -ge 1
+          echo "Processor produced $clip_count clip(s)."
+
+          curl --retry 2 --retry-delay 2 -fsS \
+            -X POST "$API_BASE/api/jobs/$job_id/clips/0/render" \
+            -H "Authorization: Bearer $token" \
+            -H "Content-Type: application/json" \
+            -d '{"start":0,"end":15}' \
+            -o edited-smoke-test.mp4
+
+          test -s edited-smoke-test.mp4
+          duration=$(ffprobe -v error -show_entries format=duration -of csv=p=0 edited-smoke-test.mp4)
+          echo "Verified edited MP4 duration: $duration seconds"
+          test "$(echo "$duration > 0" | bc -l)" = "1"
