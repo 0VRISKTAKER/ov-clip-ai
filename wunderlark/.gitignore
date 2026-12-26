@@ -1,0 +1,8 @@
+node_modules/
+dist/
+data/
+*.log
+release/
+web/dist/
+ios/*.xcodeproj
+ios/build/

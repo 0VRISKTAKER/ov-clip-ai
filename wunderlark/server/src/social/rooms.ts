@@ -1,0 +1,38 @@
+import type { WebSocket } from 'ws'; import fs from 'node:fs'; import path from 'node:path'; import { cfg } from '../config.ts'; import { one, all, insert, uid, now, J, run } from '../db.ts'; import { type User } from '../auth.ts'; import { getCharacter, reply, nextSpeaker, voiceLine, type Character } from '../characters.ts'; import { url, addBuffer, sniff, assetPath } from '../assets.ts'; import { screen, blockedBetween } from './safety.ts'; import { hear } from '../ai/speech.ts'; import { llmReady } from '../ai/llm.ts';
+/**
+ * Rooms. Text, presence, push-to-talk and character turns go through the server; live voice between people is
+ * peer-to-peer WebRTC, and the server only passes the handshake along.
+ */
+interface Peer { id: string; user: User; ws: WebSocket; mic: boolean; hits: number[] }
+const rooms = new Map<string, { peers: Map<string, Peer>; busy: boolean; again: string | null }>(); const R = (id: string) => rooms.get(id) ?? (rooms.set(id, { peers: new Map(), busy: false, again: null }), rooms.get(id)!);
+const send = (w: WebSocket, m: any) => { if (w.readyState === 1) w.send(JSON.stringify(m)); }; const cast = (id: string, m: any, not?: string) => { for (const p of R(id).peers.values()) if (p.id !== not) send(p.ws, m); };
+export const present = (id: string) => rooms.get(id)?.peers.size ?? 0; const who = (p: Peer) => ({ peer: p.id, id: p.user.id, name: p.user.name, handle: p.user.handle, avatar: url(p.user.avatar_asset), mic: p.mic });
+export const MODES: Record<string, string> = { hangout: 'An easy conversation. Keep it light, react to people by name, leave space for others.', story: 'A live improvised story. Stay in the scene. Each time you speak, make one thing happen that raises the stakes, then leave an opening for someone else.', debate: 'A friendly debate. Hold your position with specific examples and concede good points.', event: 'A hosted live event. Keep energy up and bring the audience in.' };
+export const canEnter = (r: any, u: string, code?: string) => r.owner_id === u || (!one('SELECT 1 FROM room_members WHERE room_id=? AND user_id=? AND banned=1', r.id, u) && !blockedBetween(r.owner_id, u) && (r.visibility === 'public' || r.invite === code || !!one('SELECT 1 FROM room_members WHERE room_id=? AND user_id=?', r.id, u)));
+export const viewRoom = (r: any, me: string) => ({ id: r.id, name: r.name, topic: r.topic, mode: r.mode, visibility: r.visibility, own: r.owner_id === me, invite: r.owner_id === me ? r.invite : undefined, host: one('SELECT handle,name FROM users WHERE id=?', r.owner_id), characters: J<string[]>(r.characters, []).map(getCharacter).filter(Boolean).map(c => ({ id: c!.id, name: c!.name, tagline: c!.tagline, portrait: url(c!.portrait_asset) })), present: present(r.id), starts_at: r.starts_at, created_at: r.created_at });
+const msgView = (m: any) => ({ id: m.id, user_id: m.user_id, character_id: m.character_id, name: m.name, body: m.body, audio: url(m.audio_asset), at: m.created_at });
+export const history = (room: string) => all('SELECT * FROM room_messages WHERE room_id=? ORDER BY created_at DESC LIMIT 60', room).reverse().map(msgView);
+function post(room: string, m: { user_id?: string; character_id?: string; name: string; body: string; audio_asset?: string | null }) { const row = { id: uid(), room_id: room, created_at: now(), ...m }; insert('room_messages', row); cast(room, { t: 'message', m: msgView(row) }); }
+async function characterTurn(id: string, text: string, depth = 0): Promise<void> {
+  const s = R(id), r = one('SELECT * FROM rooms WHERE id=?', id); if (!r || !llmReady()) return; const list = J<string[]>(r.characters, []).map(getCharacter).filter(Boolean) as Character[]; if (!list.length) return; if (s.busy) { s.again = text; return; }
+  s.busy = true; try {
+    const h = all('SELECT * FROM room_messages WHERE room_id=? ORDER BY created_at DESC LIMIT 24', id).reverse(), c = nextSpeaker(list, text, h.map(m => m.character_id)); cast(id, { t: 'thinking', character: c.id, name: c.name });
+    const say = await reply(c, { owner: r.owner_id, userName: 'everyone in the room', others: list.filter(x => x.id !== c.id), scene: `A room called “${r.name}”${r.topic ? `, about ${r.topic}` : ''}. ${MODES[r.mode] ?? ''}`, history: h.map(m => ({ name: m.name, text: m.body, self: m.character_id === c.id })) });
+    const a = await voiceLine(r.owner_id, c, say).catch(() => null); if (a) run("UPDATE assets SET visibility='room' WHERE id=?", a.id); post(id, { character_id: c.id, name: c.name, body: say, audio_asset: a?.id });
+    s.busy = false; if (s.again) { const n = s.again; s.again = null; return characterTurn(id, n); }
+    if (list.length > 1 && depth < (r.mode === 'story' ? 2 : 1) && R(id).peers.size) return characterTurn(id, say, depth + 1);
+  } catch (e: any) { cast(id, { t: 'notice', text: `The characters went quiet. ${e.message}` }); } finally { s.busy = false; }
+}
+export function join(ws: WebSocket, r: any, user: User) {
+  const s = R(r.id), me: Peer = { id: uid(), user, ws, mic: false, hits: [] }; run('INSERT OR IGNORE INTO room_members(room_id,user_id) VALUES(?,?)', r.id, user.id); s.peers.set(me.id, me);
+  send(ws, { t: 'welcome', you: me.id, room: viewRoom(r, user.id), people: [...s.peers.values()].map(who), history: history(r.id) }); cast(r.id, { t: 'joined', who: who(me) }, me.id);
+  const slow = () => { const t = now(); me.hits = me.hits.filter(x => t - x < 10000); me.hits.push(t); return me.hits.length > 12; };
+  ws.on('message', async (raw: Buffer, bin: boolean) => { try {
+    if (bin) { if (slow() || raw.length > 4e6) return send(ws, { t: 'notice', text: 'That clip is too long.' }); const ext = sniff(raw); if (!ext || !['webm', 'wav', 'm4a', 'mp4', 'ogg', 'mp3'].includes(ext)) return; const a = await addBuffer(user.id, raw, ext === 'mp4' ? 'm4a' : ext, { source: 'uploaded', kind: 'voice', title: `Said in ${r.name}`, visibility: 'room' }), { text } = await hear(assetPath(a)); if (!text) return send(ws, { t: 'notice', text: 'We couldn’t hear anything in that.' }); if (await screen('room', r.id, text) !== 'live') return send(ws, { t: 'notice', text: 'That message was held back.' }); post(r.id, { user_id: user.id, name: user.name, body: text, audio_asset: a.id }); return void characterTurn(r.id, text); }
+    const m = JSON.parse(String(raw)); if (m.t === 'signal') { const p = s.peers.get(m.to); if (p) send(p.ws, { t: 'signal', from: me.id, data: m.data }); return; } if (m.t === 'mic') { me.mic = !!m.on; return cast(r.id, { t: 'mic', peer: me.id, on: me.mic }); } if (m.t === 'typing') return cast(r.id, { t: 'typing', name: user.name }, me.id); if (m.t === 'ping') return send(ws, { t: 'pong' });
+    if (m.t === 'say') { if (slow()) return send(ws, { t: 'notice', text: 'Slow down a little.' }); const body = String(m.text ?? '').trim().slice(0, 1000); if (!body) return; if (await screen('room', r.id, body) !== 'live') return send(ws, { t: 'notice', text: 'That message was held back.' }); post(r.id, { user_id: user.id, name: user.name, body }); return void characterTurn(r.id, body); }
+    if (m.t === 'kick' && r.owner_id === user.id) { const p = s.peers.get(m.peer); if (p && p.user.id !== user.id) { run('UPDATE room_members SET banned=1 WHERE room_id=? AND user_id=?', r.id, p.user.id); send(p.ws, { t: 'kicked' }); p.ws.close(); } }
+  } catch (e: any) { send(ws, { t: 'notice', text: e.status ? e.message : 'That didn’t go through.' }); } });
+  ws.on('close', () => { s.peers.delete(me.id); cast(r.id, { t: 'left', peer: me.id }); if (!s.peers.size) rooms.delete(r.id); });
+}
+export const closeRoom = (id: string) => { cast(id, { t: 'closed' }); for (const p of rooms.get(id)?.peers.values() ?? []) p.ws.close(); rooms.delete(id); };
