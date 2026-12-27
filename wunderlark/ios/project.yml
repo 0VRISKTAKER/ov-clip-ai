@@ -12,6 +12,7 @@ targets:
       path: Wunderlark/Info.plist
       properties:
         CFBundleDisplayName: Wunderlark
+        NSAccentColorName: AccentColor
         CFBundleShortVersionString: $(MARKETING_VERSION)
         CFBundleVersion: $(CURRENT_PROJECT_VERSION)
         UILaunchScreen: { UIColorName: Yolk, UIImageName: LaunchMark }

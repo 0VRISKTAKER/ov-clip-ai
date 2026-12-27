@@ -17,7 +17,7 @@ let pitched = 0; llm.chat = async (m, sc) => { if (!sc) { calls.push('chat'); re
   if (has('problems')) { calls.push('review'); return JSON.stringify({ score: knobs.score, strongest: 'The torn certificate.', problems: [{ moment: 2, problem: 'Holds too long.', fix: 'Cut sooner.' }] }); }
   if (has('shots') && 'size' in p.shots.items.properties) { calls.push('shots'); return JSON.stringify({ shots: moments.map((_, i) => ({ moment: i + 1, size: i % 2 ? 'wide shot' : 'medium close-up', angle: 'eye level', move: 'push', hero: i === 1, ambience: Object.keys((await0.AMBIENCE))[0], effect: 'none', transition: i === 3 ? 'dissolve' : 'cut' })) }); }
   if (has('shots')) { calls.push('camera'); return JSON.stringify({ shots: moments.map((_, i) => ({ shot: i + 1, light: 'window light from the left', composition: 'low in frame', pose: 'still', motion: 'he breathes out' })) }); }
-  if (has('film_look')) { calls.push('world'); return JSON.stringify({ film_look: 'Soft 16mm, muted.', palette: ['navy', 'cream'], mood: p.mood.enum[0], places: [{ name: 'Car', look: 'small hatchback, cloth seats' }, { name: 'Test centre car park', look: 'wet tarmac, cones' }] }); }
+  if (has('film_look')) { calls.push('world'); return JSON.stringify({ film_look: 'Soft 16mm, muted.', palette: ['navy', 'cream'], mood: p.mood.enum[0], places: [{ name: 'Car', inside: true, look: 'small hatchback, cloth seats' }, { name: 'Test centre car park', inside: false, look: 'wet tarmac, cones' }] }); }
   calls.push('other'); return JSON.stringify(fake(sc)); };
 const await0 = await import('../src/render/synth.ts');
 const { dims } = await import('../src/ai/diffusion.ts'); let hue = 0;

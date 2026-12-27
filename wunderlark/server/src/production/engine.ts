@@ -15,7 +15,8 @@ export const stateOf = (p: string) => J(one('SELECT state FROM productions WHERE
 const tell = (p: string) => bus.emit('change', p);
 export function log(p: string, agent: string, message: string, level = 'info') { insert('events', { production_id: p, at: now(), agent, level, message: message.slice(0, 600) }); tell(p); }
 export function patch(p: string, fn: (s: any) => void) { const s = stateOf(p); fn(s); update('productions', p, { state: s, updated_at: now() }); tell(p); }
-export function addTasks(p: string, ts: NewTask[]) { let ord = (one('SELECT max(ord) m FROM tasks WHERE production_id=?', p)?.m ?? 0) as number; for (const t of ts) if (!one('SELECT 1 FROM tasks WHERE production_id=? AND key=?', p, t.key)) insert('tasks', { id: uid(), production_id: p, key: t.key, agent: t.agent, title: t.title, deps: t.deps ?? [], input: t.input ?? {}, ord: ++ord }); tell(p); }
+export function addTasks(p: string, ts: NewTask[]) { let ord = (one('SELECT max(ord) m FROM tasks WHERE production_id=?', p)?.m ?? 0) as number; const known = new Set([...tasksOf(p).map(t => t.key), ...ts.map(t => t.key)]); for (const t of ts) for (const d of t.deps ?? []) if (!known.has(d)) throw new Error(`“${t.title}” waits for “${d}”, which doesn’t exist.`); // better to stop than to wait for ever
+  for (const t of ts) if (!one('SELECT 1 FROM tasks WHERE production_id=? AND key=?', p, t.key)) insert('tasks', { id: uid(), production_id: p, key: t.key, agent: t.agent, title: t.title, deps: t.deps ?? [], input: t.input ?? {}, ord: ++ord }); tell(p); }
 /** Reset tasks and everything downstream of them. Finished work elsewhere is left alone. */
 export function invalidate(p: string, keys: string[], keep: (key: string) => boolean = () => false) {
   const ts = tasksOf(p), hit = new Set(keys); let grew = true; while (grew) { grew = false; for (const t of ts) if (!hit.has(t.key) && !keep(t.key) && t.deps.some(d => hit.has(d))) { hit.add(t.key); grew = true; } }
