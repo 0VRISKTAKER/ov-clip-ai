@@ -1,0 +1,8 @@
+services:
+  studio:
+    build: { context: .., dockerfile: deploy/Dockerfile }
+    restart: unless-stopped
+    ports: ["127.0.0.1:4747:4747"]
+    volumes: ["studio:/data"]
+    environment: { WL_PUBLIC_URL: "${WL_PUBLIC_URL:-}", WL_TRUST_PROXY: "1", WL_OPEN_SIGNUP: "${WL_OPEN_SIGNUP:-1}" }
+volumes: { studio: {} }

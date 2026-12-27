@@ -1,0 +1,4 @@
+# caddy run --config deploy/Caddyfile
+studio.example.com {
+	reverse_proxy 127.0.0.1:4747
+}
