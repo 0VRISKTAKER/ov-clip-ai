@@ -36,3 +36,7 @@ Kaggle and similar services lend graphics cards for a limited number of hours a 
 ## Results so far
 
 **Critics, second exam.** One question at a time, with an example of a yes and a no. The strong script got 10 of 15 and the weak one 7. Right order, but too close to trust, and both came out as "Pass". Two faults seen: a critic looked for the example's slammed door in the script, and the strong script lost points for things it does have. They stay out of the app until they do better.
+
+**First movie plan, Qwen3.5 9B: rejected.** It lost its own story by part three, and took our part names literally ("The floor opens" became a floor).
+
+**First Gemma run: thrown out.** Our size check rejected the file and the 4B model answered in its place, without saying so. `WL_LLM_FILE` now runs exactly the file it's given or stops.

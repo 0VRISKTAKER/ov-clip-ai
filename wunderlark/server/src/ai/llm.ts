@@ -1,4 +1,4 @@
-import { spawn, type ChildProcess } from 'node:child_process'; import crypto from 'node:crypto'; import net from 'node:net'; import { z } from 'zod';
+import { spawn, type ChildProcess } from 'node:child_process'; import crypto from 'node:crypto'; import net from 'node:net'; import fs from 'node:fs'; import { z } from 'zod';
 import { enginePath, engineEnv, modelPath, hasModel } from './install.ts'; import { getSetting, setSetting } from '../db.ts'; import { signingKey } from '../config.ts';
 export interface Msg { role: 'system' | 'user' | 'assistant'; content: string }
 export interface Opts { temperature?: number; max?: number; signal?: AbortSignal; onToken?: (t: string) => void; seed?: number }
@@ -11,23 +11,28 @@ const seal = (s: string) => { const iv = crypto.randomBytes(12), c = crypto.crea
 const unseal = (s: string) => { const b = Buffer.from(s, 'base64'), c = crypto.createDecipheriv('aes-256-gcm', signingKey(), b.subarray(0, 12)); c.setAuthTag(b.subarray(12, 28)); return Buffer.concat([c.update(b.subarray(28)), c.final()]).toString('utf8'); };
 export const llmSettings = () => getSetting<LlmSettings>('llm', { mode: 'local' });
 export const saveLlm = (s: LlmSettings) => { const old = llmSettings(); setSetting('llm', { ...s, key: s.key ? seal(s.key) : s.mode === 'endpoint' && s.url === old.url ? old.key : undefined }); };
-export const llmReady = () => !!seam.chat || llmSettings().mode === 'endpoint' || (!!enginePath('llama') && !!writer());
+export const llmReady = () => !!seam.chat || llmSettings().mode === 'endpoint' || (!!enginePath('llama') && (own ? fs.existsSync(own) : !!writer()));
 /** The senior model when it's installed, otherwise the standard one. */
 const writer = () => ['llm-plus', 'llm'].find(hasModel);
+/** Advanced: run any GGUF model file in place of ours. If it’s missing we stop, never swap in another model quietly. */
+const own = process.env.WL_LLM_FILE;
+const weights = () => { if (own) { if (!fs.existsSync(own)) throw new Error('The writing model in WL_LLM_FILE isn’t there.'); return own; } const m = writer(); return m && modelPath(m); };
 
 const freePort = () => new Promise<number>((ok, no) => { const s = net.createServer(); s.on('error', no); s.listen(0, '127.0.0.1', () => { const p = (s.address() as net.AddressInfo).port; s.close(() => ok(p)); }); });
 async function start() {
   if (proc && proc.exitCode === null && base) return;
   return starting ??= (async () => {
-    const exe = enginePath('llama'); const m = writer(); if (!exe || !m) throw new Error('The writers’ room isn’t installed yet. Add it in Settings.');
+    const exe = enginePath('llama'); const m = weights(); if (!exe || !m) throw new Error('The writers’ room isn’t installed yet. Add it in Settings.');
     const port = await freePort(); key = crypto.randomBytes(18).toString('hex');
-    const p = spawn(exe, ['-m', modelPath(m), '--host', '127.0.0.1', '--port', String(port), '-c', '24576', '--parallel', '2', '-ngl', '99', '--jinja', '--no-webui'], { env: { ...engineEnv(exe), LLAMA_API_KEY: key }, windowsHide: true, stdio: ['ignore', 'ignore', 'pipe'] });
+    const p = spawn(exe, ['-m', m, '--host', '127.0.0.1', '--port', String(port), '-c', '24576', '--parallel', '2', '-ngl', '99', '--jinja', '--no-webui'], { env: { ...engineEnv(exe), LLAMA_API_KEY: key }, windowsHide: true, stdio: ['ignore', 'ignore', 'pipe'] });
     let log = ''; p.stderr!.on('data', d => log = (log + d).slice(-3000)); proc = p; p.on('exit', () => { if (proc === p) { proc = undefined; base = ''; } });
     for (let i = 0; i < 480; i++) { if (p.exitCode !== null) throw new Error('The language model stopped while starting: ' + log.split('\n').slice(-3).join(' ')); try { if ((await fetch(`http://127.0.0.1:${port}/health`)).ok) { base = `http://127.0.0.1:${port}`; return; } } catch { } await new Promise(r => setTimeout(r, 250)); }
     p.kill(); throw new Error('The language model took too long to start.');
   })().finally(() => starting = undefined);
 }
 export const stopLlm = () => { proc?.kill(); proc = undefined; base = ''; };
+// However we finish, take the model with us. Left behind, it holds gigabytes of memory.
+process.on('exit', () => proc?.kill());
 
 async function call(messages: Msg[], o: Opts, schema?: any): Promise<string> {
   if (seam.chat) { const r = await seam.chat(messages, schema); o.onToken?.(r); return r; }
