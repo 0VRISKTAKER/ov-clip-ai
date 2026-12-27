@@ -9,7 +9,7 @@ export const CREW: Record<string, { does: string; steps: string[] }> = {
   'Character Designer': { does: 'Turns the cast into reusable characters with portraits', steps: ['cast', 'portrait'] },
   'Casting Director': { does: 'Gives every role a distinct voice', steps: ['voices'] },
   Director: { does: 'Breaks the script into shots and picks the moments that must move', steps: ['shots'] },
-  Cinematographer: { does: 'Lens, light, composition, camera move; exposes every frame', steps: ['camera', 'frame', 'clip'] },
+  Cinematographer: { does: 'Lens, light, composition, camera move; exposes every frame', steps: ['camera', 'plate', 'frame', 'clip'] },
   'Production Designer': { does: 'Designs places, palette and props that stay the same between shots', steps: ['world'] },
   'Voice Director': { does: 'Records dialogue and checks it is intelligible', steps: ['line'] },
   'Sound Designer': { does: 'Composes the score and builds ambience and effects', steps: ['sound'] },

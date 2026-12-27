@@ -25,7 +25,7 @@ export async function image(o: ImageReq): Promise<string> {
   if (seam.image) return seam.image(o);
   if (!ready('picture')) throw new Error('The camera isn’t installed yet. Add it in Settings.');
   const { w, h } = dims(o.aspect, o.area ?? AREA[await tier()].image, 16), out = path.join(cfg.tmp, uid() + '.png');
-  await heavy('image', o.prio ?? 5, () => { o.on?.(.05, 'Reading the prompt'); return sd(['--diffusion-model', modelPath('image'), '--vae', modelPath('image-vae'), '--llm', modelPath('image-text'), '--cfg-scale', '1', '--steps', '4', '--sampling-method', 'euler', '-W', String(w), '-H', String(h), '-s', String(o.seed ?? Math.floor(Math.random() * 2 ** 31)), '-p', o.prompt, ...(o.refs ?? []).slice(0, 3).flatMap(r => ['-r', r]), ...(o.init ? ['-i', o.init, '--strength', String(o.strength ?? .7)] : []), '-o', out], o.signal, o.on, 4); }, o.signal);
+  await heavy('image', o.prio ?? 5, () => { o.on?.(.05, 'Reading the prompt'); return sd(['--diffusion-model', modelPath('image'), '--vae', modelPath('image-vae'), '--llm', modelPath('image-text'), '--cfg-scale', '1', '--steps', '4', '--sampling-method', 'euler', '-W', String(w), '-H', String(h), '-s', String(o.seed ?? Math.floor(Math.random() * 2 ** 31)), '-p', o.prompt, ...(o.refs ?? []).slice(0, 4).flatMap(r => ['-r', r]), ...(o.init ? ['-i', o.init, '--strength', String(o.strength ?? .7)] : []), '-o', out], o.signal, o.on, 4); }, o.signal);
   if (!fs.existsSync(out)) throw new Error('The camera finished without a picture.');
   return out;
 }
