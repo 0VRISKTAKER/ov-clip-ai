@@ -21,6 +21,7 @@
     "build": "npm run build:web && npm run build:server",
     "typecheck": "tsc -p server && tsc -p web",
     "test": "npm test -w server",
+    "demo": "WL_TEST_PORT=4790 node --disable-warning=ExperimentalWarning server/test/demo.ts",
     "test:e2e": "node --test web/e2e/*.test.mjs"
   },
   "devDependencies": {

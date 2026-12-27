@@ -1,5 +1,5 @@
 import fs from 'node:fs'; import os from 'node:os'; import path from 'node:path';
-const home = fs.mkdtempSync(path.join(os.tmpdir(), 'wl-')); process.env.WL_HOME = home; process.env.PORT = '0'; process.env.WL_EMBED = '1'; delete process.env.WL_MODELS; delete process.env.WL_ENGINES;
+const home = fs.mkdtempSync(path.join(os.tmpdir(), 'wl-')); process.env.WL_HOME = home; process.env.PORT = process.env.WL_TEST_PORT ?? '0'; process.env.WL_EMBED = '1'; delete process.env.WL_MODELS; delete process.env.WL_ENGINES;
 const { seam: llm } = await import('../src/ai/llm.ts'); const { seam: pic } = await import('../src/ai/diffusion.ts'); const { seam: say } = await import('../src/ai/speech.ts'); const { seam: judge } = await import('../src/ai/judge.ts'); const { ff } = await import('../src/render/ffmpeg.ts'); const { cfg } = await import('../src/config.ts');
 export const calls: string[] = []; export const knobs = { score: 7, heard: null as string | null, failImage: 0, pitchFlaw: 0, reply: 'Sit down. The kettle’s only just boiled.' };
 const M = (place: string, who: string[], action: string, shows: string, speaker = '', line = '') => ({ place, time: 'day', who, action, shows, speaker, line, delivery: line ? 'dry' : '' });

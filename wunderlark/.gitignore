@@ -9,3 +9,6 @@ ios/build/
 desktop/runtime/
 desktop/release/
 server/dist/
+ios/*.xcodeproj/
+ios/dd/
+ios/Wunderlark/Info.plist
