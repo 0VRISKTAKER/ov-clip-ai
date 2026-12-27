@@ -40,3 +40,5 @@ Kaggle and similar services lend graphics cards for a limited number of hours a 
 **First movie plan, Qwen3.5 9B: rejected.** It lost its own story by part three, and took our part names literally ("The floor opens" became a floor).
 
 **First Gemma run: thrown out.** Our size check rejected the file and the 4B model answered in its place, without saying so. `WL_LLM_FILE` now runs exactly the file it's given or stops.
+
+**Gemma 4 12B, run properly.** Both of its plans held one story through all eight parts, and neither plan from the old writer's family did. It takes about eight minutes a plan on four processor cores. It is now the writer to beat. Still weak: the other main character went missing for five parts, and the plan didn't say who did half of what its premise promised. The planner now checks for both.
