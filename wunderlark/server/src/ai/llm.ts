@@ -46,9 +46,15 @@ async function call(messages: Msg[], o: Opts, schema?: any): Promise<string> {
 }
 const strip = (s: string) => s.replace(/<think>[\s\S]*?<\/think>/g, '').trim();
 export const chat = (messages: Msg[], o: Opts = {}) => call(messages, o);
+/** The schema only constrains the output; the model never reads it. So the notes on each field are spelled out in the message. */
+export function guide(js: any, pad = ''): string {
+  if (js?.type === 'array') return guide(js.items, pad);
+  return Object.entries(js?.properties ?? {}).map(([k, v]: [string, any]) => { const inner = guide(v, pad + '  '), l = v.enum ?? v.items?.enum, note = [v.description, l && l.length <= 14 ? `one of: ${l.join(', ')}` : '', v.maxLength && v.maxLength < 400 ? `at most ${Math.floor(v.maxLength / 7)} words` : ''].filter(Boolean).join('; '); return note || inner ? `${pad}- ${k}${note ? `: ${note}` : ''}${inner ? '\n' + inner : ''}` : ''; }).filter(Boolean).join('\n');
+}
 /** Ask for data. The schema constrains decoding locally, and zod re-checks it, so agents never act on malformed output. */
 export async function ask<T extends z.ZodType>(schema: T, messages: Msg[], o: Opts = {}): Promise<z.infer<T>> {
   const js: any = z.toJSONSchema(schema); delete js.$schema; let err: any;
+  const g = guide(js), last = messages.at(-1)!; if (g) messages = [...messages.slice(0, -1), { ...last, content: `${last.content}\n\nAnswer as JSON with these fields:\n${g}` }];
   for (let i = 0; i < 3; i++) {
     try { const t = await call(i ? [...messages, { role: 'user', content: `Your last answer was not usable (${String(err?.message).slice(0, 200)}). Answer again, complete and shorter.` }] : messages, { ...o, max: o.max ?? 2500, temperature: (o.temperature ?? .7) }, js); return schema.parse(JSON.parse(t.replace(/^```(?:json)?|```$/g, '').trim())); }
     catch (e: any) { if (o.signal?.aborted || /isn’t installed|ECONNREFUSED|stopped while/.test(e.message)) throw e; err = e; }

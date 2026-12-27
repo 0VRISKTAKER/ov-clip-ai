@@ -14,6 +14,7 @@ Rules:
 - Everything can be seen or heard. Nobody “realizes” or “discovers” anything.
 - The last thing we see is somebody doing something for somebody else, or failing to.
 - The logline says who, what they do, why, and what goes wrong. A stranger must understand it the first time.
+- No real songs, films, books, brands or famous people. If one matters, make it up and give it a name.
 - The title is a plain thing from the story.` },
   ];
 }

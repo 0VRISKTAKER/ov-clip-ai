@@ -9,7 +9,7 @@ export const CRAFT = `You write short films people finish and send to a friend.
 - End on an image or gesture that changes how we see the beginning. No moral, no summary.
 - Be concrete: brand of biscuit, not "food". A Tuesday, not "one day". Jobs, weather, prices.
 - Names must fit the person's region, generation and family. Avoid names common in AI writing (Elena, Elara, Marcus, Sarah, Chen, Lyra, Maya, Leo, Clara).
-- Never use real people, brands as villains, or existing characters and stories.`;
+- Never use real people, brands, songs, films or books, or existing characters and stories. If one matters, invent it.`;
 export const GENRES = ['comedy', 'drama', 'mystery', 'thriller', 'science fiction', 'fantasy', 'romance', 'adventure', 'horror', 'slice of life', 'mockumentary', 'family'] as const;
 /** Field order matters: the model works the story out before it sums it up, so the logline describes something that already makes sense. */
 export const Concept = z.object({ who: z.string().max(200).describe('main character: age, job, where, one odd habit'), want: z.string().max(160).describe('something you could film them getting'), why: z.string().max(220).describe('the private reason they do it, so clear that a stranger would forgive them'), obstacle: z.string().max(200).describe('who or what is in the way, and why'), hook: z.string().max(220).describe('what we see in the first three seconds'), turn: z.string().max(260).describe('what they choose, and what it makes somebody else do'), ending: z.string().max(220).describe('the last action, and why it hurts or warms'), logline: z.string().max(330).describe('the whole story in one or two plain sentences, including the reason'), title: z.string().max(60), genre: z.enum(GENRES) });
