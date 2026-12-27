@@ -4,7 +4,7 @@
   "devDependencies": { "electron": "45.8.2", "electron-builder": "26.18.0" },
   "build": {
     "appId": "app.wunderlark.desktop", "productName": "Wunderlark", "copyright": "Wunderlark", "asar": true, "files": ["main.cjs", "preload.cjs", "splash.html", "tray.png"],
-    "extraResources": [{ "from": "../server/dist", "to": "server", "filter": ["**/*"] }, { "from": "runtime", "to": "runtime" }, { "from": "../THIRD_PARTY.md", "to": "THIRD_PARTY.md" }],
+    "extraResources": [{ "from": "../server/dist", "to": "server", "filter": ["**/*"] }, { "from": "../server/dist/node_modules", "to": "server/node_modules", "filter": ["**/*"] }, { "from": "runtime", "to": "runtime" }, { "from": "../THIRD_PARTY.md", "to": "THIRD_PARTY.md" }],
     "directories": { "output": "release", "buildResources": "build" }, "electronLanguages": ["en-US"],
     "win": { "target": "nsis", "icon": "../brand/icons/icon.ico", "artifactName": "Wunderlark-Setup-${version}.${ext}" }, "linux": { "target": "dir", "icon": "../brand/icons/png" },
     "nsis": { "oneClick": false, "perMachine": false, "allowToChangeInstallationDirectory": true, "createDesktopShortcut": true, "shortcutName": "Wunderlark", "installerIcon": "../brand/icons/icon.ico", "uninstallerIcon": "../brand/icons/icon.ico", "deleteAppDataOnUninstall": false }
