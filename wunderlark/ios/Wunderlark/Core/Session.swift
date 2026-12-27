@@ -93,3 +93,6 @@ enum Route: Hashable { case lark(String), post(String), actor(String), talk(Stri
 /// Runs a closure whenever the studio reports a change, for as long as the view is on screen.
 struct OnStudio: ViewModifier { @Environment(Session.self) private var s; let f: (JSON) -> Void; @State private var id = UUID(); func body(content: Content) -> some View { content.onAppear { s.listeners[id] = f }.onDisappear { s.listeners[id] = nil } } }
 extension View { func onStudio(_ f: @escaping (JSON) -> Void) -> some View { modifier(OnStudio(f: f)) } }
+/// Progress arrives many times a second. This fetches about once a second, never two at a time, and always once more after the last change.
+@MainActor final class Calm { private var busy = false, stale = false
+    func run(_ f: @escaping @MainActor () async -> Void) { stale = true; guard !busy else { return }; busy = true; Task { while stale { stale = false; await f(); try? await Task.sleep(for: .milliseconds(800)) }; busy = false } } }
