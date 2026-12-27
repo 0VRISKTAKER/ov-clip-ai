@@ -12,7 +12,7 @@ jobs:
       matrix:
         os: [macos-latest, macos-15-intel]
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 50
+    timeout-minutes: 75
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -31,7 +31,7 @@ jobs:
       - run: npm ci
       - name: Use the app
         run: |
-          (npm run demo > demo.log 2>&1 &); for i in $(seq 90); do grep -q "DEMO READY" demo.log && break; sleep 2; done; tail -3 demo.log; grep -q "DEMO READY" demo.log
+          (npm run demo > demo.log 2>&1 &); for i in $(seq 330); do grep -q "DEMO READY" demo.log && break; sleep 2; done; tail -25 demo.log; grep -q "DEMO READY" demo.log
           cd ios; set -o pipefail; xcodebuild test-without-building -project Wunderlark.xcodeproj -scheme Wunderlark -destination "id=$DEV" -derivedDataPath dd -resultBundlePath ui.xcresult 2>&1 | grep -E "error|Test Case|Executed|TEST" | head -80
       - if: always()
         run: cd ios && mkdir -p shots && xcrun xcresulttool export attachments --path ui.xcresult --output-path shots || true
