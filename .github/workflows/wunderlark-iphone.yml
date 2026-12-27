@@ -1,0 +1,45 @@
+name: Wunderlark iPhone
+on:
+  push:
+    branches: ['claude/loving-goodall-lszg3u']
+    paths: ['wunderlark/ios/**', '.github/workflows/wunderlark-iphone.yml']
+permissions: { contents: read }
+defaults: { run: { working-directory: wunderlark } }
+jobs:
+  iphone:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-latest, macos-15-intel]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 50
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22.x, cache: npm, cache-dependency-path: wunderlark/package-lock.json }
+      - run: xcodebuild -version && brew install xcodegen
+      - run: cd ios && xcodegen generate
+      - name: Build
+        run: |
+          cd ios; set -o pipefail
+          DEV=$(xcrun simctl list devices available -j | python3 -c "import json,sys;d=json.load(sys.stdin)['devices'];l=[(k,x) for k in sorted(d) if 'iOS' in k for x in d[k] if x['name'].startswith('iPhone')];p=[x for k,x in l if k==l[-1][0]];print(next((x for x in p if x['name'].endswith('Pro')),p[0])['udid'])")
+          echo "DEV=$DEV" >> $GITHUB_ENV; xcrun simctl boot $DEV || true
+          xcodebuild build-for-testing -project Wunderlark.xcodeproj -scheme Wunderlark -destination "id=$DEV" -derivedDataPath dd CODE_SIGNING_ALLOWED=NO 2>&1 | grep -E "error|warning: (unused|var|imm)|BUILD|TEST BUILD" | sort -u | head -80
+      - run: npm ci
+      - name: Use the app
+        run: |
+          (npm run demo > demo.log 2>&1 &); for i in $(seq 90); do grep -q "DEMO READY" demo.log && break; sleep 2; done; tail -3 demo.log; grep -q "DEMO READY" demo.log
+          cd ios; set -o pipefail; xcodebuild test-without-building -project Wunderlark.xcodeproj -scheme Wunderlark -destination "id=$DEV" -derivedDataPath dd -resultBundlePath ui.xcresult 2>&1 | grep -E "error|Test Case|Executed|TEST" | head -80
+      - if: always()
+        run: cd ios && mkdir -p shots && xcrun xcresulttool export attachments --path ui.xcresult --output-path shots || true
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with: { name: "iphone-screens-${{ matrix.os }}", path: "wunderlark/ios/shots" }
+      - name: Unsigned device build
+        if: always()
+        run: |
+          cd ios; set -o pipefail; xcodebuild archive -project Wunderlark.xcodeproj -scheme Wunderlark -destination 'generic/platform=iOS' -archivePath Wunderlark.xcarchive CODE_SIGNING_ALLOWED=NO 2>&1 | grep -E "error|ARCHIVE" | sort -u
+          mkdir -p Payload && cp -R Wunderlark.xcarchive/Products/Applications/Wunderlark.app Payload/ && zip -qry Wunderlark-unsigned.ipa Payload && ls -la *.ipa
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with: { name: "wunderlark-iphone-${{ matrix.os }}", path: "wunderlark/ios/*.ipa" }
