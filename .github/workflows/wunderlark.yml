@@ -4,7 +4,9 @@ on:
     branches: ['claude/loving-goodall-lszg3u']
     paths: ['wunderlark/**', '.github/workflows/wunderlark.yml']
 permissions: { contents: read }
-concurrency: { group: wunderlark-${{ github.ref }}, cancel-in-progress: true }
+concurrency:
+  group: wunderlark-${{ github.ref }}
+  cancel-in-progress: true
 defaults: { run: { working-directory: wunderlark } }
 jobs:
   test:
