@@ -37,7 +37,10 @@ struct Player: View { let url: URL; var loop = false; var auto = true; @State pr
     var body: some View { VideoPlayer(player: p).onAppear { let q = AVPlayer(url: url); if loop { ob = NotificationCenter.default.addObserver(forName: .AVPlayerItemDidPlayToEndTime, object: q.currentItem, queue: .main) { _ in q.seek(to: .zero); q.play() } }; p = q; try? AVAudioSession.sharedInstance().setCategory(.playback); if auto { q.play() } }.onDisappear { p?.pause(); p = nil; ob.map(NotificationCenter.default.removeObserver); ob = nil } } }
 
 @MainActor @Observable final class Voice: NSObject, AVAudioPlayerDelegate {
-    static let shared = Voice(); var recording = false, level = 0.0, playing: String?
+    static let shared = Voice()
+    var recording = false
+    var level = 0.0
+    var playing: String?
     @ObservationIgnored private var rec: AVAudioRecorder?; @ObservationIgnored private var play: AVAudioPlayer?; @ObservationIgnored private var queue: [String] = []; @ObservationIgnored private var tick: Timer?
     func start() async -> Bool {
         guard await AVAudioApplication.requestRecordPermission() else { return false }

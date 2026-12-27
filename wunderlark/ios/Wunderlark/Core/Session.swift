@@ -4,8 +4,14 @@ import BackgroundTasks
 
 @MainActor @Observable final class Session {
     enum Stage { case opening, connect, sign, ready }
-    var stage: Stage = .opening, me: Me?, toast: String?, unread = 0, fresh = false, serverName = ""
-    var tab = Tab.watch, path: [Tab: NavigationPath] = [:]
+    var stage: Stage = .opening
+    var me: Me?
+    var toast: String?
+    var unread = 0
+    var fresh = false
+    var serverName = ""
+    var tab = Tab.watch
+    var path: [Tab: NavigationPath] = [:]
     enum Tab: Hashable { case watch, cast, lark, rooms, you }
     @ObservationIgnored private var sock: URLSessionWebSocketTask?
     @ObservationIgnored private var alive = false

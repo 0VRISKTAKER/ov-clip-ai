@@ -6,7 +6,16 @@ struct Cuts: View { @Environment(Session.self) private var s
 
 /// The phone editor: a filmstrip, one clip at a time, thumb-sized controls. It edits the same timeline as the desktop studio.
 @MainActor @Observable final class Bench {
-    let id: String; var title = "", tl: JSON = .null, assets: JSON = .null, rev = 0, pick: String?, undo: [JSON] = [], redo: [JSON] = [], state = "", error: String?
+    let id: String
+    var title = ""
+    var tl: JSON = .null
+    var assets: JSON = .null
+    var rev = 0
+    var pick: String?
+    var undo: [JSON] = []
+    var redo: [JSON] = []
+    var state = ""
+    var error: String?
     @ObservationIgnored private var saver: Task<Void, Never>?; @ObservationIgnored private var dirty = false
     init(id: String) { self.id = id }
     func load() async { do { take(try await API.shared.get("/projects/\(id)")) } catch is CancellationError {} catch { self.error = error.localizedDescription } }
