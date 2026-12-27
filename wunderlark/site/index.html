@@ -1,0 +1,56 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Wunderlark: a film studio on your own computer</title>
+<meta name="description" content="Press one button. A crew of AI writers, critics and camera people makes a short film on your computer. No credits, no subscription.">
+<meta property="og:title" content="Wunderlark"><meta property="og:description" content="Go on a lark. One press makes a short film, on your own computer."><meta property="og:image" content="media/film.jpg">
+<link rel="icon" href="icon.svg"><meta name="theme-color" content="#FFCF24">
+<style>
+@font-face{font-family:Bricolage;src:url(BricolageGrotesque.ttf);font-weight:200 800;font-stretch:75% 100%;font-display:swap}
+@font-face{font-family:Hanken;src:url(HankenGrotesk.ttf);font-weight:100 900;font-display:swap}
+:root{--yolk:#FFCF24;--ink:#111315;--bg:#F6F6F3;--text:#111315;--soft:#565A5F;--line:#D9D9D1;--link:#4252D4;color-scheme:light dark;font:400 1.0625rem/1.55 Hanken,system-ui,sans-serif}
+@media(prefers-color-scheme:dark){:root{--bg:#111315;--text:#F6F6F3;--soft:#A3A8AD;--line:#32373C;--link:#9AA6FF}}
+*{box-sizing:border-box;margin:0}body{background:var(--bg);color:var(--text);-webkit-font-smoothing:antialiased}
+h1,h2,h3{font-family:Bricolage,sans-serif;font-weight:760;line-height:1.02;letter-spacing:-.03em;text-wrap:balance}p{text-wrap:pretty;max-width:60ch}a{color:var(--link)}img,video{display:block;width:100%;height:auto;border-radius:18px}
+:focus-visible{outline:3px solid var(--link);outline-offset:3px;border-radius:8px}
+.w{width:min(1120px,100% - 2.5rem);margin-inline:auto}
+.top{background:var(--yolk);color:var(--ink);padding-bottom:clamp(5rem,13vw,11rem)}
+header{display:flex;justify-content:space-between;align-items:center;padding:1.4rem 0}header svg{height:34px;width:auto;display:block}header a{color:inherit;font-weight:640;text-decoration:none;min-height:44px;display:inline-flex;align-items:center}header a:hover{text-decoration:underline}
+h1{font-size:clamp(4.8rem,13vw,9.4rem);font-weight:800;letter-spacing:-.03em;line-height:.86;padding:clamp(1.5rem,5vw,3.5rem) 0 1.6rem}
+.top .lead{font-size:clamp(1.15rem,2vw,1.4rem);line-height:1.4;max-width:34ch}
+.deal{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:1.5rem 2.5rem;align-items:end;margin-top:2.6rem}
+#card{font:640 clamp(1.35rem,2.9vw,2.1rem)/1.22 Bricolage,sans-serif;letter-spacing:-.02em;max-width:26em;min-height:3.7em;border-top:2.5px solid var(--ink);padding-top:1rem}
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:.6rem;min-height:58px;padding:0 1.6rem;border:0;border-radius:17px;background:var(--ink);color:var(--yolk);font:700 1.15rem Bricolage,sans-serif;text-decoration:none;cursor:pointer;white-space:nowrap}.btn:active{transform:scale(.98)}.top :focus-visible{outline-color:var(--ink)}
+.film{margin-top:calc(clamp(5rem,13vw,11rem)*-.72)}.film video{box-shadow:0 24px 70px #0005;background:#000}figcaption{color:var(--soft);font-size:.95rem;padding-top:.9rem;max-width:70ch}
+section{padding:clamp(4rem,9vw,7.5rem) 0 0}h2{font-size:clamp(2.1rem,5vw,3.6rem);margin-bottom:1rem}h3{font-size:1.35rem;letter-spacing:-.02em;margin-bottom:.4rem}.sub{color:var(--soft);font-size:1.15rem}
+.notes{list-style:none;padding:0;margin-top:2.4rem;border-bottom:1px solid var(--line)}.notes li{display:grid;grid-template-columns:13rem minmax(0,1fr);gap:.3rem 2rem;padding:1.05rem 0;border-top:1px solid var(--line)}.notes b{font-weight:660}
+.shot{margin-top:2.4rem;border:1px solid var(--line);border-radius:18px}
+.two{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,19rem),1fr));gap:2.4rem 3.5rem;margin-top:2.4rem}.two p{color:var(--soft)}
+table{width:100%;border-collapse:collapse;margin-top:2rem}td,th{text-align:left;vertical-align:top;padding:.95rem 1rem .95rem 0;border-top:1px solid var(--line)}th{font-weight:660;width:34%}
+.end{background:var(--yolk);color:var(--ink);margin-top:clamp(4rem,9vw,7.5rem);padding:clamp(3.5rem,8vw,6rem) 0}.end p{margin:0 0 1.6rem;font-size:1.15rem}.end small{display:block;margin-top:1.4rem;font-size:.95rem;max-width:62ch}
+footer{padding:2rem 0 3rem;color:var(--soft);font-size:.95rem}
+@media(max-width:720px){.deal{grid-template-columns:1fr}.btn{width:100%}.notes li{grid-template-columns:1fr}#card{min-height:6.2em}table,tbody,tr,td,th{display:block;width:auto}td{border:0;padding-top:0}th{padding-bottom:.2rem}}
+@media(prefers-reduced-motion:no-preference){#card.new{animation:n .32s cubic-bezier(.2,.9,.3,1.2)}@keyframes n{from{transform:translateY(12px);opacity:0}}}
+</style>
+</head>
+<body>
+<div class="top"><div class="w">
+<header><a href="#top" aria-label="Wunderlark">{{LOGO}}</a><a href="#get">Get it</a></header>
+<main id="top"><h1>Go on<br>a lark.</h1>
+<p class="lead">Press a button and a short film gets written, cast, shot and scored. On your own computer, as many times as you like.</p>
+<div class="deal"><p id="card" aria-live="polite">A school crossing guard, a borrowed ladder, and one afternoon to get fired.</p><button class="btn" id="deal">Deal me a story</button></div></main>
+</div></div>
+<figure class="w film"><video controls playsinline preload="metadata" poster="media/film.jpg" src="media/film.mp4"></video><figcaption>{{CAPTION}}</figcaption></figure>
+<section class="w"><h2>The crew argues first</h2><p class="sub">Three critics score every idea without seeing each other’s notes. A director turns down the weak ones and sends the writers back. These are the real notes from the film above.</p><ol class="notes">{{NOTES}}</ol></section>
+<section class="w"><h2>Then it’s yours to cut</h2><p class="sub">Every film opens as a full timeline. Reshoot one shot, give a line another reading, or change the score. Nothing else gets touched.</p><img class="shot" src="media/editor.png" alt="The Wunderlark editor with picture, dialogue, music, effects and caption tracks" width="2720" height="1720" loading="lazy"></section>
+<section class="w"><h2>The cast stays</h2><div class="two"><div><h3>They remember</h3><p>Characters keep what you tell them and what happened to them. You can read every memory, fix it, or erase it.</p></div><div><h3>They talk back</h3><p>Chat by text or voice, or open a room and invite friends and characters into the same conversation.</p></div><div><h3>They come back</h3><p>Put them in a show. Episode two knows what happened in episode one.</p></div><div><h3>They come with you</h3><p>The iPhone app connects to your studio, so you can watch, chat, start films and trim them from the sofa.</p></div></div></section>
+<section class="w"><h2>What you’ll need</h2><table><tr><th>Windows 10 or 11</th><td>About 25 GB of free space and 16 GB of memory.</td></tr><tr><th>A graphics card with 8 GB or more</th><td>Recommended. Without one it still works, but a film takes hours. It carries on in the background and picks up where it left off if you restart.</td></tr><tr><th>Money</th><td>None. The AI runs on your computer, so the only cost is electricity.</td></tr><tr><th>To be 18 or over</th><td>Every person and every character is an adult. Finished films are labelled as AI-made, on screen and in the file.</td></tr></table>
+<p class="sub" style="margin-top:2rem">Paid cloud services make sharper pictures and smoother motion. If you need the best possible shot, use one of those. If you want to make ten films this week without counting credits, use this.</p></section>
+<div class="end" id="get"><div class="w"><h2>Open your studio</h2><p>One installer. No account with us, because there is no us in the middle.</p><a class="btn" href="downloads/Wunderlark-Setup-1.0.0.exe">Download for Windows</a><small>Windows may warn that it doesn’t recognise the publisher, because this version isn’t signed yet. The iPhone app isn’t in the App Store yet.</small></div></div>
+<footer class="w">Made with open models: Qwen, FLUX.2 klein, Wan, Kokoro and Whisper. This page has no trackers.</footer>
+<script>
+const d={{DECK}},c=document.getElementById('card'),r=a=>a[Math.random()*a.length|0];
+document.getElementById('deal').onclick=()=>{const w=r(d.who);c.textContent=`${/^[aeiou]/.test(w)?'An':'A'} ${w} and ${r(d.thing)}. They want to ${r(d.want)}, but ${r(d.snag)}.`;c.classList.remove('new');void c.offsetWidth;c.classList.add('new')};
+</script>
+</body></html>
