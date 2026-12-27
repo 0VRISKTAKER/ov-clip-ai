@@ -32,3 +32,7 @@ POLARIS matters as evidence. Its authors report readers preferring it to the pla
 ## Free graphics cards online
 
 Kaggle and similar services lend graphics cards for a limited number of hours a week. We couldn't read their terms on commercial use, so nothing here depends on them.
+
+## Results so far
+
+**Critics, second exam.** One question at a time, with an example of a yes and a no. The strong script got 10 of 15 and the weak one 7. Right order, but too close to trust, and both came out as "Pass". Two faults seen: a critic looked for the example's slammed door in the script, and the strong script lost points for things it does have. They stay out of the app until they do better.
