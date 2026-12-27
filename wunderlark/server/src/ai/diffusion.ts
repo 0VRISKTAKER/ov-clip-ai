@@ -11,7 +11,7 @@ export function dims(a: Aspect, area: number, step = 32) { const [w, h] = a.spli
 
 function sd(args: string[], signal: AbortSignal | undefined, on: Progress | undefined, steps: number) {
   const exe = enginePath('sd'); if (!exe) throw new Error('The camera isn’t installed yet. Add it in Settings.');
-  if (ramGb() < 14) stopLlm();                                    // small machines can't hold both
+  if (ramGb() < (hasModel('llm-plus') ? 28 : 14)) stopLlm();        // the writer and the camera don't both fit on smaller machines
   return new Promise<void>((ok, no) => {
     const p = spawn(exe, [...args, '--diffusion-fa', '-t', String(Math.max(2, os.availableParallelism()))], { env: engineEnv(exe), windowsHide: true, signal }); let log = '';
     const rd = (d: Buffer) => { const s = String(d); log = (log + s).slice(-6000); const m = [...s.matchAll(/(\d+)\/(\d+) - ([\d.]+)(s\/it|it\/s)/g)].pop(); if (m && +m[2] === steps) on?.(.1 + .75 * +m[1] / steps, `Step ${m[1]} of ${steps}`); else if (/decod/i.test(s)) on?.(.88, 'Developing'); };

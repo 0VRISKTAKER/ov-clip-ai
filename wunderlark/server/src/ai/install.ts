@@ -56,6 +56,8 @@ async function installEngine(e: Engine) {
 const running = new Map<Pack, Promise<void>>();
 export function installPack(p: Pack) {
   if (!running.has(p)) running.set(p, (async () => {
+    const want = MODELS.filter(m => m.pack === p && !hasModel(m.id)), need = want.reduce((a, m) => a + m.bytes, 0) + 2e9; fs.mkdirSync(cfg.models, { recursive: true }); const d = fs.statfsSync(cfg.models), free = d.bavail * d.bsize;
+    if (want.length && free < need) { const error = `This needs ${Math.ceil(need / 1e9)} GB free and the disk has ${Math.floor(free / 1e9)} GB.`; for (const m of want) state.set(m.id, { done: 0, total: m.bytes, status: 'failed', error }); throw new Error(error); }
     for (const e of ENGINES) if ((p === 'write' || p === 'senior') === (e.id === 'llama') && !enginePath(e.id)) await installEngine(e).catch(err => { state.set(e.id, { done: 0, total: 0, status: 'failed', error: err.message }); throw err; });
     for (const m of MODELS.filter(m => m.pack === p)) if (!hasModel(m.id)) await download(m.id, m.url, modelPath(m.id), m.bytes, m.sha256);
   })().finally(() => running.delete(p)));

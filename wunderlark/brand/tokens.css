@@ -1,0 +1,5 @@
+/* Wunderlark design tokens. web/src/styles.css, site/index.html and ios/Core/Kit.swift follow these values. */
+:root { --yolk: #FFCF24; --yolk-pressed: #F2BE00; --ink: #111315; --paper: #F6F6F3; --dusk: #4C5FE8;
+  --bg: #F6F6F3; --card: #FFFFFF; --sunk: #EBEBE6; --line: #DDDDD6; --text: #111315; --soft: #5D6166; --link: #4252D4; --bad: #B3261E; --ok: #1D7A46;
+  --title: "Bricolage Grotesque"; --body: "Hanken Grotesk"; --radius: 14px; --touch: 44px; --ease: cubic-bezier(.2, .9, .3, 1.2); }
+@media (prefers-color-scheme: dark) { :root { --bg: #111315; --card: #1B1E21; --sunk: #24282C; --line: #32373C; --text: #F6F6F3; --soft: #A3A8AD; --link: #9AA6FF; --bad: #FF8A80; --ok: #6FCF97; } }
