@@ -28,9 +28,10 @@ import BackgroundTasks
     func check() async {
         do {
             let h: JSON = try await API.shared.get("/health"); guard h.name.str == "Wunderlark" else { throw APIError(message: "That address isn’t a Wunderlark studio.") }
+            guard stage == .opening else { return }        // they’ve already gone to type a different address
             fresh = h.fresh.flag; serverName = API.shared.base?.host ?? ""
             if API.shared.token != nil, let m: Me = try? await API.shared.get("/me") { enter(m) } else { stage = .sign }
-        } catch { toast = error.localizedDescription; stage = .connect }
+        } catch { guard stage == .opening else { return }; toast = error.localizedDescription; stage = .connect }
     }
     func connect(_ raw: String) async -> String? {
         var s = raw.trimmingCharacters(in: .whitespacesAndNewlines); if s.isEmpty { return "Type the address shown in the studio." }

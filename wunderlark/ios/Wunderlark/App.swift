@@ -16,9 +16,14 @@ final class Delegate: NSObject, UIApplicationDelegate, UNUserNotificationCenterD
 }
 struct Root: View { @Environment(Session.self) private var s
     var body: some View {
-        Group { switch s.stage { case .opening: ZStack { Color.yolk.ignoresSafeArea(); Hop().colorScheme(.light) }; case .connect: Connect(); case .sign: Sign(); case .ready: Tabs() } }.animation(.easeOut(duration: 0.25), value: s.stage)
+        Group { switch s.stage { case .opening: Opening(); case .connect: Connect(); case .sign: Sign(); case .ready: Tabs() } }.animation(.easeOut(duration: 0.25), value: s.stage)
             .overlay(alignment: .top) { if let t = s.toast { Text(t).font(.subheadline.weight(.medium)).foregroundStyle(Color.paper).padding(.horizontal, 18).padding(.vertical, 12).background(Color.ink, in: .rect(cornerRadius: 18)).padding(.horizontal, 20).padding(.top, 6).transition(.move(edge: .top).combined(with: .opacity)).onTapGesture { s.toast = nil }.task(id: t) { try? await Task.sleep(for: .seconds(3.4)); if s.toast == t { s.toast = nil } }.accessibilityIdentifier("toast") } }.animation(.snappy, value: s.toast).tint(Color("AccentColor"))
     } }
+/// The first thing on screen. If the studio is slow or switched off, it says so and offers a way out.
+struct Opening: View { @Environment(Session.self) private var s; @State private var slow = false
+    var body: some View { ZStack { Color.yolk.ignoresSafeArea(); VStack(spacing: 14) { Hop(); if slow { Text("Looking for your studio").font(.headline); Text("Make sure Wunderlark is open on your computer.").font(.subheadline).multilineTextAlignment(.center); Button("Use a different address") { s.stage = .connect }.buttonStyle(Big(dark: true)).frame(maxWidth: 280).padding(.top, 6) } }.foregroundStyle(Color.night).padding(24).fixedSize(horizontal: false, vertical: true) }.colorScheme(.light)
+        .task { try? await Task.sleep(for: .seconds(5)); if !Task.isCancelled { withAnimation { slow = true } } } }
+}
 struct Tabs: View { @Environment(Session.self) private var s
     var body: some View { @Bindable var s = s
         TabView(selection: $s.tab) {
