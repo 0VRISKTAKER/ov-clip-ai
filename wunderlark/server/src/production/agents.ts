@@ -1,7 +1,8 @@
+import { pitchPrompt, ANGLES } from '../story/pitch.ts';
 import fs from 'node:fs'; import path from 'node:path'; import { z } from 'zod';
 import { handle, type Ctx, addTasks, stateOf, patch as patchState } from './engine.ts'; import { LENGTHS, type Shot, type Brief } from './crew.ts';
-import { ask } from '../ai/llm.ts'; import { CRAFT, Pitches, Ranking, Treatment, ScriptS, CRITICS, Review, GENRES, type Concept } from '../story/craft.ts'; import { lintConcept, lintScript, lintScore, brief as notes, STOCK_NAMES } from '../story/lints.ts';
-import { deal, seeds, freshName } from '../story/deck.ts'; import { notify } from '../social/feed.ts';
+import { ask } from '../ai/llm.ts'; import { CRAFT, Ranking, Treatment, ScriptS, CRITICS, Review, GENRES, Concept } from '../story/craft.ts'; import { lintConcept, lintScript, lintScore, brief as notes, STOCK_NAMES } from '../story/lints.ts';
+import { seeds, shuffle, freshName } from '../story/deck.ts'; import { notify } from '../social/feed.ts';
 import { research, latestTrends, rank } from '../trends/index.ts'; import { image, clip, tier, motionReady, pictureReady, dims } from '../ai/diffusion.ts'; import { VOICES, hear, wav } from '../ai/speech.ts'; import { embed, cos, lookAt, unsafePicture } from '../ai/judge.ts';
 import { saveCharacter, getCharacter, matchVoice, portraitPrompt, sayAs, Persona, relations } from '../characters.ts'; import { addFile, addBuffer, assetPath, getAsset } from '../assets.ts'; import { one, all, run, insert, update, uid, now, J, getSetting } from '../db.ts';
 import { score, sfx, interleave, MOODS, AMBIENCE, EFFECTS, SR } from '../render/synth.ts'; import { render, duration, type Timeline, type Clip } from '../render/timeline.ts'; import { lipsync } from '../render/lipsync.ts'; import { ff, probe } from '../render/ffmpeg.ts'; import { cfg } from '../config.ts'; import { guard } from '../social/safety.ts';
@@ -33,19 +34,11 @@ handle('insight', async c => {
 
 /* 2. Concept */
 handle('pitch', async c => {
-  const b = B(c), s = c.state, past = all('SELECT title, state FROM productions WHERE owner_id=? AND id<>? ORDER BY created_at DESC LIMIT 12', c.prod.owner_id, c.prod.id).map(p => J(p.state, {} as any).concept).filter(Boolean) as Concept[];
-  const r = await ask(Pitches, [sys('You are a screenwriter pitching short films to a creative director who rejects most of what she hears.'), usr(`Pitch 3 very different films, ${LENGTHS[b.length].words} each.${b.genre ? ` Genre: ${b.genre}.` : ' Three different genres. Not all of them serious: include something funny and something warm.'}${b.idea ? `\nThe idea to serve: ${b.idea}` : ''}${b.mood ? `\nMood: ${b.mood}` : ''}
-${s.insights?.length ? `People are quietly thinking about:\n${s.insights.map((x: any) => `- ${x.tension}`).join('\n')}\nUse the feeling, never the news story, its people or its brands.\n` : ''}${castBrief(c)}${universe(c)}${taste(c.prod.owner_id)}${past.length ? `Already made, so do something else: ${past.map(p => p.title).join('; ')}\n` : ''}${s.rejections?.length ? `The last pitches were turned down:\n${s.rejections.slice(-5).map((x: string) => '- ' + x).join('\n')}\nBring something bolder and more specific.\n` : ''}
-${b.idea ? 'Pitches 1 to 3 must each take the idea somewhere different. If a pitch feels thin, borrow from these' : 'Grow each pitch from its own seed. Change who it is, where it happens or what the object is, so it becomes a new story. Keep a reason and a reversal at least this clear, then invent the ending'}:
-${seeds(3).map((h, i) => `Pitch ${i + 1}: ${h.does} Then: ${h.until}`).join('\n')}\nIf a pitch needs an extra detail: ${deal(1)[0]}
-Two examples of the bar. Learn the shape, never reuse them:
-“A driving examiner has failed the same woman eleven times because their Tuesday tests are the only conversation he has. Today she stops making mistakes.” He fails her for a kerb she never touched. He ends up alone on the test route, holding her pass certificate.
-“A wedding DJ is told to keep the party going until the groom comes back. It has been three hours, and only the DJ saw him get in the taxi.” She plays the longest songs she has. The bride asks for one more slow one, and dances it with her.
-
-The shape: one ordinary person, one thing they do that they shouldn't, one reason you'd forgive them. Then somebody else changes the game. Then a last action, not a last thought.
-Write the way you'd tell a friend in a pub: short sentences, plain verbs, nothing poetic. Everything must be something a camera can see or a microphone can hear. No symbols, no shadows, no reflections, nobody “realizes” or “discovers” anything. If a friend would ask “wait, why?”, fix it.
-
-Each needs one to three speaking roles, at most three locations, and nothing that needs a crowd or a big stunt.`)], { signal: c.signal, temperature: .85, max: 3000 });
+  const b = B(c), s = c.state, past = all('SELECT title, state FROM productions WHERE owner_id=? AND id<>? AND status<>\'cancelled\' ORDER BY created_at DESC LIMIT 12', c.prod.owner_id, c.prod.id).map(p => J(p.state, {} as any).concept).filter(Boolean) as Concept[];
+  const about = `${b.mood ? `Mood: ${b.mood}\n` : ''}${castBrief(c)}${universe(c)}${taste(c.prod.owner_id)}${past.length ? `Already made, so stay away from: ${past.map(p => p.title).join('; ')}\n` : ''}${s.rejections?.length ? `Pitches turned down so far, and why:\n${s.rejections.slice(-4).map((x: string) => '- ' + x).join('\n')}\n` : ''}`;
+  const genres = b.genre ? [b.genre, b.genre, b.genre] : shuffle(['comedy', 'mockumentary']).slice(0, 1).concat(shuffle(['drama', 'slice of life', 'mystery', 'romance', 'family']).slice(0, 2));
+  // One premise, one call. Asked for several at once, a small model blurs them together and forgets the premises.
+  const S = seeds(3), r = { concepts: [] as Concept[] }; for (let i = 0; i < 3; i++) { c.progress(i / 3, `Pitch ${i + 1} of 3`); r.concepts.push(await ask(Concept, pitchPrompt({ words: LENGTHS[b.length].words, genre: genres[i], about, idea: b.idea, angle: ANGLES[i], seed: S[i], feeling: s.insights?.[i]?.tension }), { signal: c.signal, temperature: .75, max: 900 })); }
   r.concepts.forEach(x => guard(JSON.stringify(x))); const vs = await Promise.all(r.concepts.map(x => embed(x.logline))); r.concepts = r.concepts.filter((x, i) => !r.concepts.slice(0, i).some((y, j) => y.title.toLowerCase() === x.title.toLowerCase() || cos(vs[i], vs[j]) > .8)); if (r.concepts.length < 2) throw new Error('The pitches were all the same film.'); const vp = await Promise.all(past.slice(0, 8).map(p => embed(p.logline)));
   const list = await Promise.all(r.concepts.map(async x => { const issues = lintConcept(x), v = await embed(x.logline), near = vp.map((q, i) => ({ s: cos(v, q), t: past[i].title })).sort((p, q) => q.s - p.s)[0]; if (near?.s > .62) issues.push({ rule: 'recycled-self', severity: 3, where: x.title, note: `Too close to your earlier film “${near.t}”.` }); return { ...x, issues }; }));
   c.patch(q => { q.concepts = list; q.round = (q.round ?? 0) + 1; }); for (const x of list) c.log(`Pitched “${x.title}” (${x.genre}): ${x.logline}`); return { count: list.length };

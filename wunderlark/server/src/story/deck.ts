@@ -43,3 +43,4 @@ const SEEDS = [
   'A hotel clerk checks the same couple in under different names every year, because they asked once and it was fun. | This year only one of them comes, and signs both.',
 ];
 export const seeds = (n: number, r: () => number = Math.random) => pull(SEEDS, n, r).map(x => { const [a, b] = x.split(' | '); return { does: a, until: b }; });
+export const shuffle = <T>(l: T[], r: () => number = Math.random) => pull(l, l.length, r);
