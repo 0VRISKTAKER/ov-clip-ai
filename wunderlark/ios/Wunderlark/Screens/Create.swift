@@ -24,7 +24,7 @@ struct Create: View { @State private var calm = Calm();
 struct Lark: View { let id: String; @Environment(Session.self) private var s; @State private var d: JSON = .null; @State private var error: String?; @State private var share = false; @State private var shot: Shot?; @State private var edited: JSON?; @State private var calm = Calm()
     struct Shot: Identifiable { let j: JSON; var id: String { j.id.str } }
     var body: some View { ScrollView { if d == .null { if let error { ContentUnavailableView("Not available", systemImage: "film", description: Text(error)) } else { Hop() } } else { VStack(alignment: .leading, spacing: 22) {
-        if d.status.str == "done", let v = d.video.url { Player(url: v, auto: false).aspectRatio(ratio, contentMode: .fit).frame(maxHeight: 540).frame(maxWidth: .infinity).clipShape(.rect(cornerRadius: 20)).accessibilityIdentifier("film") }
+        if d.status.str == "done", let v = d.video.url { Player(url: v, auto: false, poster: d.poster.text).aspectRatio(ratio, contentMode: .fit).containerRelativeFrame(.vertical, alignment: .center) { h, _ in ratio >= 1 ? min(h * 0.5, 360 / ratio) : h * 0.5 }.frame(maxWidth: .infinity).clipShape(.rect(cornerRadius: 20)).accessibilityIdentifier("film") }
         VStack(alignment: .leading, spacing: 5) { Text(d.title.str).font(.title(32)); if let l = d.state.script.logline.text ?? d.state.concept.logline.text { Text(l).foregroundStyle(.secondary) } }
         switch d.status.str {
         case "done": HStack(spacing: 12) { Button("Post it", systemImage: "paperplane.fill") { share = true }.buttonStyle(Big()); if let c = d.project_id.text { Button("Edit", systemImage: "scissors") { s.path[s.tab, default: NavigationPath()].append(Route.cut(c)) }.buttonStyle(Big(dark: true)) } }

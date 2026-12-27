@@ -33,8 +33,8 @@ struct Load<T: Decodable, V: View>: View {
     private func load() async { do { let d: T = try await API.shared.get(path); data = d; error = nil } catch is CancellationError {} catch { if data == nil { self.error = error.localizedDescription } } }
 }
 
-struct Player: View { let url: URL; var loop = false; var auto = true; @State private var p: AVPlayer?; @State private var ob: NSObjectProtocol?
-    var body: some View { VideoPlayer(player: p).onAppear { let q = AVPlayer(url: url); if loop { ob = NotificationCenter.default.addObserver(forName: .AVPlayerItemDidPlayToEndTime, object: q.currentItem, queue: .main) { _ in q.seek(to: .zero); q.play() } }; p = q; try? AVAudioSession.sharedInstance().setCategory(.playback); if auto { q.play() } }.onDisappear { p?.pause(); p = nil; ob.map(NotificationCenter.default.removeObserver); ob = nil } } }
+struct Player: View { let url: URL; var loop = false; var auto = true; var poster: String?; @State private var begun = false; @State private var p: AVPlayer?; @State private var ob: NSObjectProtocol?
+    var body: some View { VideoPlayer(player: p).overlay { if let poster, !begun { Button { begun = true; p?.play() } label: { Color.black.overlay { Pic(url: poster) }.clipped().overlay { Image(systemName: "play.fill").font(.system(size: 30)).foregroundStyle(Color.night).frame(width: 72, height: 72).background(Color.yolk, in: .circle) } }.buttonStyle(.plain).accessibilityLabel("Play") } }.onAppear { let q = AVPlayer(url: url); if loop { ob = NotificationCenter.default.addObserver(forName: .AVPlayerItemDidPlayToEndTime, object: q.currentItem, queue: .main) { _ in q.seek(to: .zero); q.play() } }; p = q; try? AVAudioSession.sharedInstance().setCategory(.playback); if auto { q.play() } }.onDisappear { p?.pause(); p = nil; ob.map(NotificationCenter.default.removeObserver); ob = nil } } }
 
 @MainActor @Observable final class Voice: NSObject, AVAudioPlayerDelegate {
     static let shared = Voice()
