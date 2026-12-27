@@ -11,15 +11,17 @@ const seal = (s: string) => { const iv = crypto.randomBytes(12), c = crypto.crea
 const unseal = (s: string) => { const b = Buffer.from(s, 'base64'), c = crypto.createDecipheriv('aes-256-gcm', signingKey(), b.subarray(0, 12)); c.setAuthTag(b.subarray(12, 28)); return Buffer.concat([c.update(b.subarray(28)), c.final()]).toString('utf8'); };
 export const llmSettings = () => getSetting<LlmSettings>('llm', { mode: 'local' });
 export const saveLlm = (s: LlmSettings) => { const old = llmSettings(); setSetting('llm', { ...s, key: s.key ? seal(s.key) : s.mode === 'endpoint' && s.url === old.url ? old.key : undefined }); };
-export const llmReady = () => !!seam.chat || llmSettings().mode === 'endpoint' || (!!enginePath('llama') && hasModel('llm'));
+export const llmReady = () => !!seam.chat || llmSettings().mode === 'endpoint' || (!!enginePath('llama') && !!writer());
+/** The senior model when it's installed, otherwise the standard one. */
+const writer = () => ['llm-plus', 'llm'].find(hasModel);
 
 const freePort = () => new Promise<number>((ok, no) => { const s = net.createServer(); s.on('error', no); s.listen(0, '127.0.0.1', () => { const p = (s.address() as net.AddressInfo).port; s.close(() => ok(p)); }); });
 async function start() {
   if (proc && proc.exitCode === null && base) return;
   return starting ??= (async () => {
-    const exe = enginePath('llama'); if (!exe || !hasModel('llm')) throw new Error('The writers’ room isn’t installed yet. Add it in Settings.');
+    const exe = enginePath('llama'); const m = writer(); if (!exe || !m) throw new Error('The writers’ room isn’t installed yet. Add it in Settings.');
     const port = await freePort(); key = crypto.randomBytes(18).toString('hex');
-    const p = spawn(exe, ['-m', modelPath('llm'), '--host', '127.0.0.1', '--port', String(port), '-c', '24576', '--parallel', '2', '-ngl', '99', '--jinja', '--no-webui'], { env: { ...engineEnv(exe), LLAMA_API_KEY: key }, windowsHide: true, stdio: ['ignore', 'ignore', 'pipe'] });
+    const p = spawn(exe, ['-m', modelPath(m), '--host', '127.0.0.1', '--port', String(port), '-c', '24576', '--parallel', '2', '-ngl', '99', '--jinja', '--no-webui'], { env: { ...engineEnv(exe), LLAMA_API_KEY: key }, windowsHide: true, stdio: ['ignore', 'ignore', 'pipe'] });
     let log = ''; p.stderr!.on('data', d => log = (log + d).slice(-3000)); proc = p; p.on('exit', () => { if (proc === p) { proc = undefined; base = ''; } });
     for (let i = 0; i < 480; i++) { if (p.exitCode !== null) throw new Error('The language model stopped while starting: ' + log.split('\n').slice(-3).join(' ')); try { if ((await fetch(`http://127.0.0.1:${port}/health`)).ok) { base = `http://127.0.0.1:${port}`; return; } } catch { } await new Promise(r => setTimeout(r, 250)); }
     p.kill(); throw new Error('The language model took too long to start.');

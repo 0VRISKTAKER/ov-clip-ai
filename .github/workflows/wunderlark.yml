@@ -26,9 +26,9 @@ jobs:
       - uses: actions/checkout@v4
       - run: docker build -f deploy/Dockerfile -t wunderlark .
       - run: |
-          docker run -d --name s -p 4747:4747 wunderlark; for i in $(seq 30); do curl -sf localhost:4747/api/health && break; sleep 1; done
+          docker run -d --name studio -p 4747:4747 wunderlark; for i in $(seq 30); do curl -sf localhost:4747/api/health && break; sleep 1; done
           T=$(curl -sf localhost:4747/api/register -H 'content-type: application/json' -d '{"handle":"owner","name":"Owner","password":"a long enough password","adult":true}' | python3 -c 'import json,sys;print(json.load(sys.stdin)["token"])')
-          curl -sf localhost:4747/api/sound -H "authorization: Bearer $T" -H 'content-type: application/json' -d '{"kind":"voice","text":"Mirrors first."}'; curl -sf localhost:4747/ | grep -q Wunderlark; docker logs s
+          curl -sf localhost:4747/api/sound -H "authorization: Bearer $T" -H 'content-type: application/json' -d '{"kind":"voice","text":"Mirrors first."}'; curl -sf localhost:4747/ | grep -q Wunderlark; docker logs studio
   windows:
     runs-on: windows-latest
     timeout-minutes: 40

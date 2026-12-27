@@ -1,6 +1,6 @@
 import fs from 'node:fs'; import path from 'node:path'; import crypto from 'node:crypto'; import { spawnSync, spawn } from 'node:child_process'; import { Readable } from 'node:stream'; import { unzipSync } from 'fflate';
 import { cfg } from '../config.ts'; import { MODELS, ENGINES, type Item, type Engine } from './catalog.ts'; import { getSetting, setSetting } from '../db.ts';
-export type Pack = 'write' | 'picture' | 'motion';
+export type Pack = 'write' | 'senior' | 'picture' | 'motion';
 const state = new Map<string, { done: number; total: number; status: string; error?: string }>();
 export const modelPath = (id: string) => path.join(cfg.models, MODELS.find(m => m.id === id)!.file);
 export const hasModel = (id: string) => { const m = MODELS.find(x => x.id === id)!; try { return fs.statSync(modelPath(id)).size === m.bytes; } catch { return false; } };
@@ -12,7 +12,7 @@ export function enginePath(id: 'llama' | 'sd'): string | null {
   return null;
 }
 export const engineEnv = (exe: string) => ({ ...process.env, LD_LIBRARY_PATH: path.dirname(exe) });
-export const ready = (p: Pack) => (p === 'write' ? !!enginePath('llama') : !!enginePath('sd')) && MODELS.filter(m => m.pack === p).every(m => hasModel(m.id));
+export const ready = (p: Pack) => (p === 'write' || p === 'senior' ? !!enginePath('llama') : !!enginePath('sd')) && MODELS.filter(m => m.pack === p).every(m => hasModel(m.id));
 
 async function download(id: string, url: string, dst: string, bytes: number, sha: string) {
   const part = dst + '.part'; const st = { done: 0, total: bytes, status: 'downloading' } as any; state.set(id, st);
@@ -56,15 +56,15 @@ async function installEngine(e: Engine) {
 const running = new Map<Pack, Promise<void>>();
 export function installPack(p: Pack) {
   if (!running.has(p)) running.set(p, (async () => {
-    for (const e of ENGINES) if ((p === 'write') === (e.id === 'llama') && !enginePath(e.id)) await installEngine(e).catch(err => { state.set(e.id, { done: 0, total: 0, status: 'failed', error: err.message }); throw err; });
+    for (const e of ENGINES) if ((p === 'write' || p === 'senior') === (e.id === 'llama') && !enginePath(e.id)) await installEngine(e).catch(err => { state.set(e.id, { done: 0, total: 0, status: 'failed', error: err.message }); throw err; });
     for (const m of MODELS.filter(m => m.pack === p)) if (!hasModel(m.id)) await download(m.id, m.url, modelPath(m.id), m.bytes, m.sha256);
   })().finally(() => running.delete(p)));
   return running.get(p)!;
 }
 export function packs() {
-  const names: Record<Pack, [string, string]> = { write: ['Writers’ room', 'Characters, conversation, scripts'], picture: ['Camera', 'Portraits, storyboards, posters'], motion: ['Motion', 'Moving shots from any frame'] };
+  const names: Record<Pack, [string, string]> = { write: ['Writers’ room', 'Characters, conversation, scripts'], senior: ['Senior writers', 'Better scripts. Best with 8 GB of graphics memory'], picture: ['Camera', 'Portraits, storyboards, posters'], motion: ['Motion', 'Moving shots from any frame'] };
   return (Object.keys(names) as Pack[]).map(p => {
-    const items = [...ENGINES.filter(e => (p === 'write') === (e.id === 'llama') && p !== 'motion').map(e => ({ id: e.id, name: e.name, bytes: e.builds[`${process.platform}-${process.arch}`]?.[0].bytes ?? 0, license: e.license, ready: !!enginePath(e.id), build: getSetting('engine.' + e.id) })), ...MODELS.filter(m => m.pack === p).map(m => ({ id: m.id, name: m.name, bytes: m.bytes, license: m.license, ready: hasModel(m.id) }))].map(i => ({ ...i, ...(i.ready ? {} : { progress: state.get(i.id) }) }));
+    const items = [...ENGINES.filter(e => (p === 'write' || p === 'senior') === (e.id === 'llama') && p !== 'motion').map(e => ({ id: e.id, name: e.name, bytes: e.builds[`${process.platform}-${process.arch}`]?.[0].bytes ?? 0, license: e.license, ready: !!enginePath(e.id), build: getSetting('engine.' + e.id) })), ...MODELS.filter(m => m.pack === p).map(m => ({ id: m.id, name: m.name, bytes: m.bytes, license: m.license, ready: hasModel(m.id) }))].map(i => ({ ...i, ...(i.ready ? {} : { progress: state.get(i.id) }) }));
     return { id: p, title: names[p][0], what: names[p][1], ready: ready(p), installing: running.has(p), bytes: items.reduce((a, i) => a + i.bytes, 0), items };
   });
 }
