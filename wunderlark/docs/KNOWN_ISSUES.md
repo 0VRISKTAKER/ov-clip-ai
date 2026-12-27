@@ -18,3 +18,5 @@
 - Reddit blocks data centres and may block some homes. YouTube trends need your own free key. The others need nothing.
 - Each studio is its own network. People on different studios don't see each other.
 - An iPhone reaches a home studio on the same Wi-Fi, or through a private network such as Tailscale.
+
+- **Intel Macs can’t run the studio’s own AI.** The model library has no build for them. The server starts and the iPhone app can connect, but voices, hearing and picture checks need Windows, Linux or an Apple silicon Mac.

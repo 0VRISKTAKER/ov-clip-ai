@@ -1,7 +1,7 @@
 import fs from 'node:fs'; import path from 'node:path'; import { phonemize as espeak } from 'phonemizer';
-import { AutoTokenizer, StyleTextToSpeech2Model, Tensor, pipeline, env } from '@huggingface/transformers';
+import { hub } from './hub.ts';
 import { cfg } from '../config.ts'; import { ff } from '../render/ffmpeg.ts';
-env.cacheDir = path.join(cfg.models, 'onnx'); env.allowLocalModels = false;
+
 export const RATE = 24000;
 const KOKORO = 'onnx-community/Kokoro-82M-v1.0-ONNX-timestamped';
 export interface Voice { id: string; name: string; accent: 'American' | 'British'; gender: 'female' | 'male'; tone: string }
@@ -14,7 +14,7 @@ export const seam: { speak?: (t: string, v: string, s: number) => Promise<Speech
 export interface Speech { pcm: Float32Array; rate: number; /** mouth shapes over time, from the model's own phoneme durations */ visemes: { t: number; d: number; open: number; wide: number }[] }
 
 let tts: Promise<{ tok: any; model: any }> | undefined; const styles = new Map<string, Float32Array>();
-const loadTts = () => tts ??= (async () => ({ tok: await AutoTokenizer.from_pretrained(KOKORO), model: await StyleTextToSpeech2Model.from_pretrained(KOKORO, { dtype: 'q8', device: 'cpu' }) }))().catch(e => { tts = undefined; throw e; });
+const loadTts = () => tts ??= (async () => { const { AutoTokenizer, StyleTextToSpeech2Model } = await hub(); return { tok: await AutoTokenizer.from_pretrained(KOKORO), model: await StyleTextToSpeech2Model.from_pretrained(KOKORO, { dtype: 'q8', device: 'cpu' }) }; })().catch(e => { tts = undefined; throw e; });
 async function style(id: string) {
   if (!VOICES.some(v => v.id === id)) id = 'af_heart'; if (styles.has(id)) return styles.get(id)!;
   const f = path.join(cfg.models, 'onnx', 'voices', id + '.bin');
@@ -41,7 +41,7 @@ export async function speak(text: string, voice: string, speed = 1): Promise<Spe
   for (const s of sentences(text)) {
     const ph = await phonemes(s, voice[0] === 'b'); if (!ph) continue;
     const { input_ids } = tok(ph, { truncation: true }); const n = Math.min(Math.max(input_ids.dims.at(-1) - 2, 0), 509);
-    const r = await model({ input_ids, style: new Tensor('float32', st.slice(n * 256, n * 256 + 256), [1, 256]), speed: new Tensor('float32', [Math.min(1.5, Math.max(.6, speed))], [1]) });
+    const { Tensor } = await hub(); const r = await model({ input_ids, style: new Tensor('float32', st.slice(n * 256, n * 256 + 256), [1, 256]), speed: new Tensor('float32', [Math.min(1.5, Math.max(.6, speed))], [1]) });
     const w = r.waveform.data as Float32Array; chunks.push(Float32Array.from(w));
     if (r.durations) { const d = Array.from(r.durations.data as any, Number), sum = d.reduce((a, b) => a + b, 0) || 1, k = w.length / RATE / sum; let at = t; const chars = [' ', ...ph, ' ']; d.forEach((x, i) => { const [open, wide] = shape(chars[i] ?? ' '); visemes.push({ t: at, d: x * k, open, wide }); at += x * k; }); }
     t += w.length / RATE;
@@ -57,6 +57,6 @@ export async function decode(file: string, rate = 16000): Promise<Float32Array> 
 let asr: Promise<any> | undefined;
 export async function hear(file: string, timestamps = false): Promise<{ text: string; chunks?: { timestamp: [number, number]; text: string }[] }> {
   const a = await decode(file); if (seam.hear) return { text: await seam.hear(a) };
-  const p = await (asr ??= pipeline('automatic-speech-recognition', 'onnx-community/whisper-base', { dtype: { encoder_model: 'fp32', decoder_model_merged: 'q8' } as any, device: 'cpu' }).catch(e => { asr = undefined; throw e; }));
+  const p = await (asr ??= hub().then(t => t.pipeline('automatic-speech-recognition', 'onnx-community/whisper-base', { dtype: { encoder_model: 'fp32', decoder_model_merged: 'q8' } as any, device: 'cpu' })).catch(e => { asr = undefined; throw e; }));
   const r = await p(a, { chunk_length_s: 30, stride_length_s: 5, return_timestamps: timestamps }); return { text: String(r.text).trim().replace(/^\[.*\]$|^\(.*\)$/, ''), chunks: r.chunks };
 }

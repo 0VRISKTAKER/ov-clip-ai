@@ -1,3 +1,4 @@
+import { hub } from './ai/hub.ts';
 /** Your own voice, only with proof of consent: the speaker reads a sentence generated for this recording, and we listen for those exact words. */
 import path from 'node:path'; import crypto from 'node:crypto'; import { cfg } from './config.ts'; import { one, insert, uid, now, run } from './db.ts'; import { fail } from './auth.ts'; import { hear, decode, type Speech } from './ai/speech.ts'; import { addFile, assetPath } from './assets.ts'; import { wordMatch } from './production/agents.ts';
 const A = ['copper', 'velvet', 'northern', 'paper', 'marble', 'winter', 'amber', 'quiet'], B = ['lantern', 'harbor', 'orchard', 'violin', 'window', 'market', 'river', 'engine'], C = ['Tuesday', 'Thursday', 'Saturday', 'Monday'];
@@ -11,7 +12,7 @@ export async function enroll(user: string, name: string, file: string, ext: stri
 let cb: Promise<any> | undefined;
 export async function speakOwn(id: string, text: string): Promise<Speech> {
   const v = one('SELECT * FROM voices WHERE id=?', id); if (!v) throw new Error('That voice was deleted by its owner.');
-  const { ChatterboxModel, AutoProcessor, Tensor } = await import('@huggingface/transformers') as any; const repo = 'onnx-community/chatterbox-ONNX';
+  const { ChatterboxModel, AutoProcessor, Tensor } = await hub() as any; const repo = 'onnx-community/chatterbox-ONNX';
   const { m, p } = await (cb ??= (async () => ({ p: await AutoProcessor.from_pretrained(repo), m: await ChatterboxModel.from_pretrained(repo, { device: 'cpu', dtype: { embed_tokens: 'fp32', speech_encoder: 'fp32', language_model: 'q4', conditional_decoder: 'fp32' } }) }))().catch(e => { cb = undefined; throw e; }));
   const pcm = await decode(assetPath(v.sample_asset), 24000), out = await m.generate({ ...await p(text, pcm.slice(0, 24000 * 12)), exaggeration: .5, max_new_tokens: 1000 }); const w = Float32Array.from((out.waveform ?? out).data); const vis: Speech['visemes'] = []; const F = 600; for (let i = 0; i < w.length; i += F) { let e = 0; for (let j = i; j < Math.min(w.length, i + F); j++) e += w[j] ** 2; vis.push({ t: i / 24000, d: F / 24000, open: Math.min(1, Math.sqrt(e / F) * 7), wide: .5 }); }
   return { pcm: w, rate: 24000, visemes: vis }; // loudness-driven mouth shapes: this model doesn't report phoneme timing

@@ -2,7 +2,7 @@ name: Wunderlark iPhone
 on:
   push:
     branches: ['claude/loving-goodall-lszg3u']
-    paths: ['wunderlark/ios/**', '.github/workflows/wunderlark-iphone.yml']
+    paths: ['wunderlark/ios/**', 'wunderlark/server/test/demo.ts', 'wunderlark/server/src/ai/hub.ts', '.github/workflows/wunderlark-iphone.yml']
 permissions: { contents: read }
 defaults: { run: { working-directory: wunderlark } }
 jobs:
