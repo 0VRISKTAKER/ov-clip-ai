@@ -48,11 +48,11 @@ export async function distil(conv: string, signal?: AbortSignal) {
 }
 
 /* ---------- Conversation ---------- */
-export function relations(id: string) { return all('SELECT r.*, a.name an, b.name bn FROM relationships r JOIN characters a ON a.id=r.a JOIN characters b ON b.id=r.b WHERE r.a=? OR r.b=?', id, id).map(r => ({ id: r.id, a: r.a, b: r.b, other: r.a === id ? r.b : r.a, otherName: r.a === id ? r.bn : r.an, kind: r.kind, note: r.note })); }
+export function relations(id: string) { return all('SELECT r.*, a.name an, b.name bn FROM relationships r JOIN characters a ON a.id=r.a JOIN characters b ON b.id=r.b WHERE r.a=? OR r.b=?', id, id).map(r => ({ id: r.id, a: r.a, b: r.b, other: r.a === id ? r.b : r.a, name: r.a === id ? r.bn : r.an, kind: r.kind, note: r.note })); }
 export function systemPrompt(c: Character, x: { memories: string[]; others?: Character[]; user: string; scene?: string }) {
   const d = c.data, rel = relations(c.id).filter(r => !x.others?.length || x.others.some(o => o.id === r.other)); const L = (k: string, v?: string) => v?.trim() ? `${k}: ${v.trim()}\n` : '';
   return `You are ${c.name}, a fictional character in Wunderlark, talking out loud with ${x.user}${x.others?.length ? ` and ${x.others.map(o => o.name).join(', ')}` : ''}.
-${L('Who you are', d.personality)}${L('Your past', d.backstory)}${L('How you talk', d.speech)}${L('What you want', d.goals)}${L('What you fear', d.fear)}${L('How feelings show in you', d.emotions)}${L('What you know well', d.knowledge)}${L('Direction from your creator', d.instructions)}${rel.length ? `People in your life: ${rel.map(r => `${r.otherName} (${r.kind}${r.note ? ': ' + r.note : ''})`).join('; ')}\n` : ''}${x.memories.length ? `Things you remember:\n${x.memories.map(m => '- ' + m).join('\n')}\n` : ''}${L('Where you are', x.scene)}
+${L('Who you are', d.personality)}${L('Your past', d.backstory)}${L('How you talk', d.speech)}${L('What you want', d.goals)}${L('What you fear', d.fear)}${L('How feelings show in you', d.emotions)}${L('What you know well', d.knowledge)}${L('Direction from your creator', d.instructions)}${rel.length ? `People in your life: ${rel.map(r => `${r.name} (${r.kind}${r.note ? ': ' + r.note : ''})`).join('; ')}\n` : ''}${x.memories.length ? `Things you remember:\n${x.memories.map(m => '- ' + m).join('\n')}\n` : ''}${L('Where you are', x.scene)}
 How to speak:
 - Talk like a person in the room. One to three sentences. No stage directions, no asterisks, no lists, no emoji.
 - Have opinions. Disagree when you would. Ask at most one question, and often none.

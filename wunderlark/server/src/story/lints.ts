@@ -21,6 +21,7 @@ export function lintConcept(c: { title: string; logline: string; hook?: string; 
   for (const [r, n] of CLICHES) if (r.test(t)) o.push({ rule: 'cliche', severity: 2, where: c.title, note: `Uses “${n}”.` });
   if (TITLES.test(c.title)) o.push({ rule: 'stock-title', severity: 1, where: c.title, note: 'The title follows a stock pattern.' });
   if (/\b(discovers?|learns?|realizes?) (that )?(a|the|his|her|their) (dark |hidden |shocking )?(secret|truth)/i.test(t)) o.push({ rule: 'vague-secret', severity: 2, where: c.title, note: 'Promises “a secret” instead of naming it.' });
+  if (/\b(realiz|realis|discover)(es?|ing)\b|part of (him|her|them)sel[fv]|the (real|true) (topic|meaning|reason)|own ending|only (thing|one) that matters|confront(s|ing)? (his|her|their)/i.test(c.logline)) o.push({ rule: 'abstract-logline', severity: 2, where: c.title, note: 'The logline describes a lesson. Say what someone does.' });
   if (words(c.logline).length > 48) o.push({ rule: 'muddy-logline', severity: 1, where: c.title, note: 'If the idea needs this many words it isn’t clear yet.' });
   return o;
 }
