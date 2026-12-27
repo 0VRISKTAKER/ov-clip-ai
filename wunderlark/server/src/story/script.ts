@@ -31,3 +31,8 @@ Now write yours, as exactly ${o.n} moments.
 - One or two places. The planted object is in an early moment and matters near the end.
 - The last moment is something somebody does.`;
 }
+
+export const ActorS = z.object({ lines: z.array(z.object({ moment: z.number().int().min(1).max(14), line: z.string().max(140) })).max(14) });
+export const actorPrompt = (p: { name: string; age: number; role: string; hides: string; speech: string }, script: string) => [
+  { role: 'system' as const, content: `You are an actor playing ${p.name}, ${p.age}, ${p.role}. You know something the others don’t: ${p.hides} You talk like this: ${p.speech}` },
+  { role: 'user' as const, content: `${script}\n\nGo over only ${p.name}’s lines. Say each one the way this person would really say it in that room: shorter if you can, never explaining, never naming a feeling. It must still answer what was just said and still make sense to a stranger. If a line is already right, give it back unchanged. Under 12 words each.` }];

@@ -1,4 +1,4 @@
-import { pitchPrompt, ANGLES, Faithful, faithfulPrompt } from '../story/pitch.ts'; import { scriptFor, scriptBrief } from '../story/script.ts';
+import { pitchPrompt, ANGLES, Faithful, faithfulPrompt } from '../story/pitch.ts'; import { scriptFor, scriptBrief, ActorS, actorPrompt } from '../story/script.ts';
 import fs from 'node:fs'; import path from 'node:path'; import { z } from 'zod';
 import { handle, type Ctx, addTasks, stateOf, patch as patchState } from './engine.ts'; import { LENGTHS, type Shot, type Brief } from './crew.ts';
 import { ask } from '../ai/llm.ts'; import { CRAFT, Ranking, Treatment, CRITICS, Review, GENRES, Concept } from '../story/craft.ts'; import { lintConcept, lintScript, lintScore, brief as notes, STOCK_NAMES } from '../story/lints.ts';
@@ -80,6 +80,13 @@ handle('rewrite', async c => {
   const n = LENGTHS[B(c).length].moments, cast = c.state.treatment.cast.map((p: any) => p.name), rounds = B(c).quick ? 1 : 2; let best = { s: c.state.script, r: c.state.review };
   for (let i = 0; i < rounds && (best.r.total < 80 || best.r.issues.some((x: any) => x.severity === 3)); i++) { c.progress(i / rounds, `Rewrite ${i + 1}`); let s: any; try { s = fixScript(await ask(scriptFor(cast, n), [{ role: 'system', content: WRITER }, usr(scriptAsk(c, n, `\n\nCurrent draft:\n${asText(best.s)}\n\nWhat works: ${best.r.reviews.map((r: any) => r.strongest).join(' ')}\n\nMust fix:\n${notes(best.r.issues)}\n${best.r.reviews.flatMap((r: any) => r.problems).slice(0, 7).map((p: any) => `- Moment ${p.moment}: ${p.problem} Try: ${p.fix}`).join('\n')}\n\nKeep what works, fix the rest, and make it plainer rather than longer.`))], { signal: c.signal, max: 3200, temperature: .7 }), cast); guard(JSON.stringify(s)); } catch (e: any) { if (c.signal.aborted) throw e; c.log(`Rewrite ${i + 1} fell apart (${e.message}). Keeping the better draft.`, 'warn'); continue; }
     const r = await critique(c, s); c.patch(q => { q.drafts.push({ at: now(), draft: q.drafts.length + 1, script: s, review: r }); }); c.log(`Draft ${i + 2}: ${r.total}/100${r.total > best.r.total ? '' : `, not better than ${best.r.total}, so the earlier one stands`}.`); if (r.total > best.r.total) best = { s, r }; }
+  // Each actor goes over their own lines, in their own voice. Kept only if the rules like it at least as much.
+  const speakers = [...new Set<string>(best.s.moments.filter((m: any) => m.line).map((m: any) => m.speaker))].map(n => c.state.treatment.cast.find((p: any) => p.name === n)).filter(Boolean);
+  for (const p of speakers) { try {
+    const r = await ask(ActorS, actorPrompt(p, `${best.s.title}\n${asText(best.s)}`), { signal: c.signal, temperature: .7, max: 700 }), t = structuredClone(best.s); let n = 0;
+    for (const l of r.lines) { const m = t.moments[l.moment - 1]; if (m?.speaker === p.name && l.line.trim() && l.line.trim() !== m.line) { m.line = l.line.trim().replace(/^["“]|["”]$/g, ''); n++; } }
+    guard(JSON.stringify(t)); const li = lintScript(t, cast); if (n && lintScore(li) >= lintScore(lintScript(best.s, cast))) { best = { s: t, r: { ...best.r, issues: li } }; c.log(`${p.name.split(' ')[0]} changed ${n} of their own lines.`); }
+  } catch (e: any) { if (c.signal.aborted) throw e; c.log(`${p.name} skipped rehearsal.`, 'warn'); } }
   c.patch(q => { q.script = best.s; q.review = best.r; }); if (best.s.title) update('productions', c.prod.id, { title: best.s.title }); return { total: best.r.total };
 }, { attempts: 2 });
 handle('continuity', async c => { // Mechanical repairs only: things with one right answer

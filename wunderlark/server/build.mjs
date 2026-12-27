@@ -11,4 +11,6 @@ execSync('npm install --omit=dev --no-audit --no-fund --no-package-lock --loglev
 const nm = path.join(out, 'node_modules'), bin = path.join(nm, 'onnxruntime-node/bin'); for (const v of fs.readdirSync(bin)) for (const p of fs.readdirSync(path.join(bin, v))) { if (p !== process.platform) fs.rmSync(path.join(bin, v, p), { recursive: true }); else for (const a of fs.readdirSync(path.join(bin, v, p))) if (a !== process.arch) fs.rmSync(path.join(bin, v, p, a), { recursive: true }); }
 for (const f of fs.readdirSync(path.join(nm, 'onnxruntime-web/dist'), { recursive: true })) if (/\.(wasm|map)$/.test(f)) fs.rmSync(path.join(nm, 'onnxruntime-web/dist', f));
 for (const d of ['@huggingface/transformers/src', '@huggingface/transformers/types']) fs.rmSync(path.join(nm, d), { recursive: true, force: true });
+// Nothing a user's machine doesn't run: source maps, type definitions, installers. `rea audit-release-exposure` checks this.
+fs.rmSync(path.join(nm, 'ffmpeg-static/install.js'), { force: true }); for (const f of fs.readdirSync(nm, { recursive: true })) if (/\.(map|d\.ts|d\.mts|d\.cts)$/.test(f)) fs.rmSync(path.join(nm, f), { force: true });
 let n = 0; for (const f of fs.readdirSync(out, { recursive: true, withFileTypes: true })) if (f.isFile()) n += fs.statSync(path.join(f.parentPath, f.name)).size; console.log(`server/dist: ${(n / 1e6).toFixed(0)} MB`);
