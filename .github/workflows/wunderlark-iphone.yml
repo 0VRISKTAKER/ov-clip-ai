@@ -17,8 +17,10 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with: { node-version: 22.x, cache: npm, cache-dependency-path: wunderlark/package-lock.json }
-      - run: xcodebuild -version && brew install xcodegen
-      - run: cd ios && xcodegen generate
+      - name: Make the Xcode project
+        run: |
+          xcodebuild -version; curl -sL -o /tmp/x.zip https://github.com/yonaskolb/XcodeGen/releases/download/2.45.4/xcodegen.zip; echo "090ec29491aad50aec10631bf6e62253fed733c50f3aab0f5ffc86bc170bdbef  /tmp/x.zip" | shasum -a 256 -c; unzip -q /tmp/x.zip -d /tmp/xg
+          cd ios && /tmp/xg/xcodegen/bin/xcodegen generate
       - name: Build
         run: |
           cd ios; set -o pipefail
