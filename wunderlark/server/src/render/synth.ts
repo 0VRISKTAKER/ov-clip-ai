@@ -82,8 +82,8 @@ export const EFFECTS: Record<string, { len: number; fx: Fx }> = {
   riser: { len: 2.5, fx: (_, r) => { const n = noise(r); return t => { const x = t / 2.5; return (n(200 + 2500 * x, 600 + 6000 * x) * .8 + Math.sin(TAU * (90 * t + 60 * t * t)) * .12) * x * x; }; } },
 };
 export function sfx(name: string, seconds?: number, seed = 3): Stereo {
-  const e: (typeof EFFECTS)[string] | undefined = EFFECTS[name], a: (typeof AMBIENCE)[string] | undefined = AMBIENCE[name]; if (!e && !a) throw new Error('Unknown sound: ' + name);
-  const len = e ? e.len : seconds ?? 6, o = buf(len), r = rng(seed), f = (e?.fx ?? a!)(len, r), g = (a ?? e!.fx)(len, rng(seed + 77)); let pk = 1e-6;
+  const e = Object.hasOwn(EFFECTS, name) ? EFFECTS[name] : null, a = Object.hasOwn(AMBIENCE, name) ? AMBIENCE[name] : null; if (!e && !a) throw new Error('Unknown sound: ' + name);
+  const len = e ? e.len : seconds ?? 6, o = buf(len), r = rng(seed), f = (e ? e.fx : a!)(len, r), g = (a ? a : e!.fx)(len, rng(seed + 77)); let pk = 1e-6;
   for (let i = 0; i < o.l.length; i++) { const t = i / SR, k = a ? Math.min(1, t / .5) * Math.min(1, (len - t) / .5) : Math.min(1, (len - t) / .03), x = f(t) * k; o.l[i] = x; o.r[i] = a ? g(t) * k : x * .94; pk = Math.max(pk, Math.abs(o.l[i]), Math.abs(o.r[i])); }
   for (let i = 0; i < o.l.length; i++) { o.l[i] *= .7 / pk; o.r[i] *= .7 / pk; } return o;
 }
