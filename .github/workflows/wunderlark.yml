@@ -1,0 +1,58 @@
+name: Wunderlark
+on:
+  push:
+    branches: ['claude/loving-goodall-lszg3u']
+    paths: ['wunderlark/**', '.github/workflows/wunderlark.yml']
+permissions: { contents: read }
+concurrency: { group: wunderlark-${{ github.ref }}, cancel-in-progress: true }
+defaults: { run: { working-directory: wunderlark } }
+jobs:
+  test:
+    strategy: { fail-fast: false, matrix: { os: [ubuntu-latest, windows-latest] } }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22.x, cache: npm, cache-dependency-path: wunderlark/package-lock.json }
+      - run: npm ci
+      - run: npm run typecheck
+      - run: npm test
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22.x, cache: npm, cache-dependency-path: wunderlark/package-lock.json }
+      - run: npm ci
+      - run: npm run build
+      - run: node node_modules/electron/install.js
+      - run: npm run dist -w desktop
+      - name: Install it the way a person would
+        shell: pwsh
+        run: |
+          $setup = Get-ChildItem desktop/release/Wunderlark-Setup-*.exe
+          "Installer: {0} ({1:N0} MB)" -f $setup.Name, ($setup.Length / 1MB)
+          Start-Process $setup.FullName -ArgumentList '/S' -Wait
+          $exe = "$env:LOCALAPPDATA\Programs\Wunderlark\Wunderlark.exe"
+          if (!(Test-Path $exe)) { Get-ChildItem "$env:LOCALAPPDATA\Programs" -Recurse -Depth 2 | Select-Object FullName; throw 'Not installed' }
+          "exe=$exe" >> $env:GITHUB_ENV
+      - name: Use the installed app
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force smoke | Out-Null; $d = (Resolve-Path smoke).Path
+          $p = Start-Process $env:exe -ArgumentList "--smoke=$d\result.json", "--home=$env:RUNNER_TEMP\wl-smoke" -PassThru
+          if (!$p.WaitForExit(420000)) { $p.Kill(); throw 'The app never finished' }
+          Get-Content "$d\result.json"; if ($p.ExitCode -ne 0) { throw "Exit $($p.ExitCode)" }
+      - name: Uninstall leaves nothing running
+        shell: pwsh
+        run: |
+          Start-Sleep 2; if (Get-Process wunderlark-studio -ErrorAction SilentlyContinue) { throw 'The studio was left running' }
+          Start-Process "$env:LOCALAPPDATA\Programs\Wunderlark\Uninstall Wunderlark.exe" -ArgumentList '/S' -Wait; Start-Sleep 6
+          if (Test-Path $env:exe) { throw 'Still installed' }
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with: { name: windows-smoke, path: wunderlark/smoke }
+      - uses: actions/upload-artifact@v4
+        with: { name: wunderlark-windows, path: wunderlark/desktop/release/Wunderlark-Setup-*.exe, compression-level: 0 }

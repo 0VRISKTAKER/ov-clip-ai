@@ -6,3 +6,6 @@ release/
 web/dist/
 ios/*.xcodeproj
 ios/build/
+desktop/runtime/
+desktop/release/
+server/dist/
