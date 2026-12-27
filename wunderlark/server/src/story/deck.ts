@@ -11,3 +11,35 @@ export function deal(n: number, r: () => number = Math.random) { const a = pull(
 const NAMES: Record<string, string[]> = { female: ['Bronagh', 'Philippa', 'Maureen', 'Yewande', 'Rosalind', 'Teodora', 'Hildy', 'Carmela', 'Noor', 'Dilys', 'Agnieszka', 'Winifred', 'Latoya', 'Josefa', 'Pernille', 'Gaynor', 'Ottoline', 'Shabnam'], male: ['Desmond', 'Piotr', 'Gethin', 'Barnaby', 'Olufemi', 'Clive', 'Ruaridh', 'Anselm', 'Terrence', 'Mehmet', 'Lorcan', 'Wendell', 'Ignacio', 'Osman', 'Bartek', 'Hamish', 'Virgil', 'Nikhil'], nonbinary: ['Robin', 'Frankie', 'Perrin', 'Ashby', 'Merrick', 'Sorrel', 'Bryn', 'Teagan'] };
 const FAMILY = ['Okafor', 'Pettibone', 'Lindqvist', 'Mulcahy', 'Bhatt', 'Garrity', 'Pascoe', 'Kowalczyk', 'Treadwell', 'Abara', 'Finnegan', 'Osei', 'Crabtree', 'Demir', 'Hollis', 'Quigley'];
 export const freshName = (gender: string, taken: string[], r: () => number = Math.random) => { const l = (NAMES[gender] ?? NAMES.nonbinary).filter(n => !taken.some(t => t.includes(n))); return `${l[Math.floor(r() * l.length)] ?? 'Hollis'} ${FAMILY[Math.floor(r() * FAMILY.length)]}`; };
+
+/** Original premises written for Wunderlark: what somebody shouldn't be doing, why you'd forgive them, and how the game changes. A small model can grow one of these; it can't reliably invent one. */
+const SEEDS = [
+  'A parking inspector tickets the same car every day, because its owner comes out to argue and nobody else talks to them all shift. | The owner has paid for a year of parking.',
+  'A piano tuner leaves one note flat on every visit, because then the customer has to call again. | The customer has heard it for years and pays anyway.',
+  'A mobile librarian tears the last page out of mysteries, because one widower always comes back to ask how they end. | He brings his own ending, handwritten.',
+  'A wedding caterer sits down at table nine as somebody’s cousin, because it’s the only family dinner they get. | The bride asks the cousin to make a speech.',
+  'A night-bus driver waits two minutes at an empty stop, because one old passenger used to need the time. | A stranger gets on wearing the passenger’s hat and asks why this bus is always late.',
+  'Two rival bakers secretly buy each other’s unsold bread, because neither could stand the street without the other. | Both of them run out of freezer space on the same night.',
+  'An amateur weather recorder has invented the readings since the thermometer broke, because their partner likes hearing them at breakfast. | An official comes to give them an award and asks to see the thermometer.',
+  'A driving instructor gives their ex a last lesson and doesn’t say the car is sold, because the money is for the ex. | The buyer turns up at the traffic lights.',
+  'Someone hides from their own surprise party by pretending to be their twin, because they can’t face being asked how they are. | Everybody finds the twin easier to talk to.',
+  'A court stenographer types an apology that nobody said out loud, because she saw the man mouth it. | The judge asks her to read it back.',
+  'An office cleaner keeps replacing a dying plant on one desk, because its owner tells the plant about her day. | The owner comes in at night carrying the same plant.',
+  'A lift engineer traps two neighbours between floors, because they were best friends until a hedge. | They make up by agreeing that he is the problem.',
+  'A karaoke host loses the same man’s request every week, because it was the song at the host’s own wedding. | The man sings it without the music.',
+  'A grandmother fails her phone lessons on purpose, because her grown grandson only visits to fix things. | He finds her running a video call for thirty people.',
+  'A crematorium organist hides a pop song inside every hymn, because nobody ever listens. | A mourner stays behind and names all of them.',
+  'A swimming teacher has taught from the edge for twenty years, because they can’t swim and it got too late to say. | A pupil’s wedding ring goes to the bottom of the deep end.',
+  'A dog-show judge gets the dog she had to give away, because nobody else entered would declare it. | The dog drops its routine and sits on her feet.',
+  'A motorway cook writes jokes in ketchup for one lorry driver, because he once laughed. | The driver has retired, and his replacement gets the plate.',
+  'A lighthouse guide tells visitors a ghost story about his late father, because then somebody says the name every day. | An old visitor says the ghost was much funnier than that.',
+  'A lost-property clerk borrows an unclaimed coat for a job interview, because they only own a uniform. | The interviewer recognises the coat.',
+  'A locksmith is called to open the flat he was thrown out of, and doesn’t say so, because he wants to see it once more. | The new tenant has kept his chair and wonders who he was.',
+  'A village radio presenter reads out letters she wrote herself, because nobody writes in. | A real letter arrives, correcting one of the fake ones.',
+  'A chess-club treasurer loses to the new member on purpose, because the hall needs eight members. | The new member has been losing on purpose too.',
+  'A taxidermist’s apprentice ruins a customer’s parrot and swaps it, because the customer is due at five. | The customer says he has never looked so much like himself.',
+  'A speech therapist rehearses her own break-up using a client’s exercises, because she can’t say it at home. | The client gives her notes.',
+  'A funeral florist leaves flowers on a grave nobody visits, because the plot faces her shop. | Somebody leaves her a card: thank you, but fewer lilies.',
+  'A hotel clerk checks the same couple in under different names every year, because they asked once and it was fun. | This year only one of them comes, and signs both.',
+];
+export const seeds = (n: number, r: () => number = Math.random) => pull(SEEDS, n, r).map(x => { const [a, b] = x.split(' | '); return { does: a, until: b }; });
