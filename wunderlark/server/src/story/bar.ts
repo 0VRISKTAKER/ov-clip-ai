@@ -36,3 +36,23 @@ export type Verdict = 'Recommend' | 'Consider' | 'Pass';
 export function coverage(all: Record<string, { yes: boolean }>) { const ok = (q: string) => !!all[q]?.yes, yes = Object.values(BAR).flat().filter(([q]) => ok(q)).length, essential = ['clear', 'reason', 'turn'].every(ok); return { grid: Object.fromEntries(Object.entries(GRID).map(([g, q]) => [g, Math.round(q.filter(ok).length / q.length * 10)])), yes, verdict: (!essential || yes < 9 ? 'Pass' : yes >= 13 ? 'Recommend' : 'Consider') as Verdict }; }
 /** The same bar, told to the writers. */
 export const AIM = `The film is judged on these. Every one should be a clear yes:\n${Object.values(BAR).flat().map(([, q]) => `- ${q}`).join('\n')}`;
+
+/** Asked five at once in a critic's voice, a small model picks a mood and answers to match. So: one question, no persona, one yes and one no to steer by. */
+const SHOW: Record<string, [string, string]> = {
+  hook: ['a man locks his own front door and climbs in through the window', 'a woman looks out at the rain'],
+  clear: ['she calls him Dad and hides his car keys', 'two people talk about “that night” and we never learn which'],
+  laugh: ['“I’ve told the dog you’re a vet.”', '“Life is funny sometimes.”'],
+  lean: ['each scene adds a fact or an event we didn’t have', 'two scenes in a row where he looks at the photo'],
+  send: ['she posts the letter to herself', 'they smile and look at the sea'],
+  want: ['a man who says he hates company keeps ringing the wrong number on purpose', 'a man thinks about the past'],
+  reason: ['three plates laid for one person tell us he’s lonely, though nobody says so', 'he lies and nothing hints at why'],
+  cause: ['she finds the receipt, so she goes to the shop', 'and then it is Thursday'],
+  turn: ['it comes out that the neighbour has been winning on purpose to let him pay', 'somebody arrives and is kind'],
+  ending: ['the first scene’s slammed door turns out to have been a signal', 'they go home'],
+  only_here: ['a lollipop man who salutes hearses', 'a box of old letters'],
+  subtext: ['“You’ve left your coat.” “So I have.”', '“I’m scared of losing you.”'],
+  voices: ['one talks in short orders, the other never finishes a sentence', 'both sound like a greetings card'],
+  fresh: ['“He folds towels like he’s hiding something.”', '“We’re not so different, you and I.”'],
+  surprise: ['the burglar turns out to be returning things', 'the sad man cheers up'] };
+export const barAsk = (q: string, id: string, text: string) => [{ role: 'system' as const, content: 'You check one thing about a film script. Things can be shown rather than said; count what a viewer would work out. Most scripts manage some of these and miss others.' }, { role: 'user' as const, content: `${text}\n\nQuestion: ${q}\nA yes looks like: ${SHOW[id][0]}\nA no looks like: ${SHOW[id][1]}\n\nQuote the part of the script that comes closest, then decide.` }];
+export const BarAnswer = Answer;
